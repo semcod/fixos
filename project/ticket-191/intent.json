@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-191",
+  "summary": "Make state-old and projects-old opt-in in fixos auto",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-191/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/fix_cmd.py",
+    "tests/unit/test_auto_cleanup.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "2994ec3752090a87be6fbd01310b0bf5ddac0678",
+    "outcome": "Make --state-old and --projects-old opt-in (default=False) in fixos auto so default autonomous runs never delete date-partitioned ~/.local/state or ~/.local/share evidence or 7-day-idle project venvs/node_modules, while keeping explicit opt-in (--state-old, --projects-old) and explicit opt-out (--no-state-old, --no-projects-old) flags working.",
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Modifying explicit fixos cleanup --state-old / --projects-old or MCP server behavior."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Set clean_state_old and clean_projects_old defaults to False in auto_cmd in fixos/cli/fix_cmd.py, build the step [4/7] progress label dynamically from enabled flags, and update regression tests in tests/unit/test_auto_cleanup.py.",
+      "components": [
+        {
+          "name": "auto-cleanup-defaults",
+          "paths": [
+            "fixos/cli/fix_cmd.py",
+            "tests/unit/test_auto_cleanup.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Change fixos auto CLI defaults for --state-old and --projects-old from True to False (opt-in)"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit updating fixos/cli/fix_cmd.py and tests/unit/test_auto_cleanup.py."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_auto_cleanup.py tests/unit/test_auto_no_llm.py tests/unit/test_auto_memory_candidates.py tests/unit/test_autonomous_reporting.py"
+        ],
+        "evidence": "Default fixos auto skips state-old and projects-old while running safe build-cache cleanup and respecting explicit --state-old/--projects-old and --no-state-old/--no-projects-old."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m ruff check fixos/cli/fix_cmd.py tests/unit/test_auto_cleanup.py",
+          "pytest -q"
+        ],
+        "evidence": "Ruff linter and full unit test suite pass with zero regressions."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Governance checks pass with 0 errors and 0 warnings."
+      }
+    ]
+  }
+}
