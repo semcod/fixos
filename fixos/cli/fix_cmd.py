@@ -401,16 +401,16 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
 @click.option(
     "--state-old/--no-state-old",
     "clean_state_old",
-    default=True,
+    default=False,
     show_default=True,
-    help="Przytnij dzienne partycje stanu aplikacji YYYY/MM/DD starsze niż 7 dni",
+    help="Opcjonalnie przytnij dzienne partycje stanu aplikacji YYYY/MM/DD starsze niż 7 dni",
 )
 @click.option(
     "--projects-old/--no-projects-old",
     "clean_projects_old",
-    default=True,
+    default=False,
     show_default=True,
-    help="Usuń bezpieczne artefakty (venv/.venv, node_modules, target, cache) w projektach nieużywanych od 7 dni",
+    help="Opcjonalnie usuń artefakty (venv/.venv, node_modules, target, cache) w projektach nieużywanych od 7 dni",
 )
 @click.option(
     "--snap-old/--no-snap-old",
@@ -685,9 +685,16 @@ def auto_cmd(
 
             if (clean_build_cache or clean_state_old or clean_projects_old) and needs_cleanup():
                 if not json_output:
+                    parts: list[str] = []
+                    if clean_build_cache:
+                        parts.append("cache kompilacji")
+                    if clean_state_old:
+                        parts.append("danych stanu")
+                    if clean_projects_old:
+                        parts.append("nieużywanych projektów (> 7 dni)")
                     click.echo(
                         click.style(
-                            "\n[4/7] Czyszczenie cache kompilacji, danych stanu i nieużywanych projektów (> 7 dni)...",
+                            f"\n[4/7] Czyszczenie {', '.join(parts)}...",
                             fg="cyan",
                             bold=True,
                         )

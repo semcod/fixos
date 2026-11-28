@@ -247,8 +247,6 @@ def test_auto_unmet_target_runs_all_default_stages_and_reports_goal_unmet(
         "additional-cache",
         "jetbrains",
         "build-cache",
-        "state-old",
-        "projects-old",
         "docker-build-cache",
         "journal",
         "thumbnails",
@@ -374,8 +372,24 @@ def test_interactive_cache_still_removes_selected_regular_unknown_cache(
     assert protected.exists()
 
 
-def test_auto_executes_7d_state_and_projects_cleanup_by_default(auto_cli):
+def test_auto_skips_state_old_and_projects_old_by_default(auto_cli):
     result = _cli_runner().invoke(cli, ["auto", "--json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert "build-cache" in payload["steps_executed"]
+    assert "state-old" not in payload["steps_executed"]
+    assert "projects-old" not in payload["steps_executed"]
+    space._cleanup_build_caches.assert_called_once()
+    kwargs = space._cleanup_build_caches.call_args.kwargs
+    assert kwargs["include_build_cache"] is True
+    assert kwargs["clean_state_old"] is False
+    assert kwargs["clean_projects_old"] is False
+
+
+def test_auto_opt_in_state_old_and_projects_old_executes_7d_cleanup(auto_cli):
+    result = _cli_runner().invoke(
+        cli, ["auto", "--json", "--state-old", "--projects-old"]
+    )
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
     assert "state-old" in payload["steps_executed"]
@@ -395,6 +409,20 @@ def test_auto_respects_no_state_old_and_no_projects_old(auto_cli):
     payload = json.loads(result.stdout)
     assert "state-old" not in payload["steps_executed"]
     assert "projects-old" not in payload["steps_executed"]
+
+
+def test_auto_step_4_heading_and_help_reflect_opt_in_defaults(auto_cli, monkeypatch):
+    help_res = _cli_runner().invoke(cli, ["auto", "--help"])
+    assert help_res.exit_code == 0, help_res.output
+    assert "no-state-old" in help_res.output
+    assert "no-projects-old" in help_res.output
+
+    monkeypatch.setattr("fixos.cli.quick_cmd.render_quick_snapshot", lambda *a, **k: None)
+    text_res = _cli_runner().invoke(cli, ["auto", "--no-banner"])
+    assert text_res.exit_code == 0, text_res.output
+    assert "[4/7] Czyszczenie cache kompilacji..." in text_res.output
+    assert "danych stanu" not in text_res.output
+    assert "nieużywanych projektów" not in text_res.output
 
 
 def test_cleanup_removes_developer_caches_and_preserves_models_and_browser_data(
