@@ -1,0 +1,74 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-200",
+  "summary": "Emit canonical URTLog records via UrtLogStore without corrupting events.jsonl",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-200/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/urtlog_emit.py",
+    "tests/unit/test_urtlog_emit.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "08e9abd81aae0e0e21953f5a7cfbac008f278087",
+    "outcome": "Persist fixOS diagnostic URTLog events through UrtLogStore when urtlog is importable, map status='blocked' to canonical status='canceled', and spool zero-dependency fallbacks to fixos-events.jsonl so events.jsonl is never corrupted.",
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Modifying URTLogStore or introducing mandatory runtime dependencies on fixos."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Route fixos.diagnostics.urtlog_emit through urtlog.UrtLogStore (plus optional loopback /v1/events/dsl HTTP fallback) and isolate dependency-free fallback JSONL writes to fixos-events.jsonl.",
+      "components": [
+        {
+          "name": "fixos canonical urtlog emitter",
+          "paths": [
+            "fixos/diagnostics/urtlog_emit.py",
+            "tests/unit/test_urtlog_emit.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit updating fixos/diagnostics/urtlog_emit.py and tests/unit/test_urtlog_emit.py."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_urtlog_emit.py tests/unit/test_project_scanner.py",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Unit tests verify canonical UrtLogStore roundtrip (including status mapping and chain integrity), loopback HTTP fallback, and safe fixos-events.jsonl spooling without touching events.jsonl."
+      }
+    ]
+  }
+}
