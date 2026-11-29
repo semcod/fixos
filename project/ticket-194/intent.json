@@ -1,0 +1,84 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-194",
+  "summary": "Add Linux process-state D-wait and zombie summary to anomalies --processes-only",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-194/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/anomalies_cmd.py",
+    "fixos/diagnostics/process_states.py",
+    "tests/unit/test_host_anomalies_process_only.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "1c1b240289e4ca21d3588eda766e51d64f045405",
+    "outcome": "fixos anomalies --processes-only --json adds a read-only process_states summary that counts tasks per state and reports uninterruptible D-waits (grouped by command and wait channel) separately from zombies, without any disk scan.",
+    "nonGoals": [
+      "Changing the full scan, removal options or findings contract",
+      "Any process termination or cleanup",
+      "Touching host_anomalies.py or its tests (reserved by ticket-161)"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add a pure /proc reader fixos/diagnostics/process_states.py and attach its result as an additive process_states key of the --processes-only report; text mode prints one summary line plus top D groups only when D or Z tasks exist.",
+      "components": [
+        {
+          "name": "diagnostics",
+          "paths": [
+            "fixos/diagnostics/process_states.py",
+            "fixos/cli/anomalies_cmd.py",
+            "tests/unit/test_host_anomalies_process_only.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit; the new key is additive and nothing else depends on it."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Governance gate passes with 0 errors."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "wellman run --root $PWD --allow-primary-venv -- python -m pytest -q tests/unit/test_host_anomalies_process_only.py"
+        ],
+        "evidence": "New tests for D/Z separation, unavailable /proc, JSON and text output, and unchanged full scan pass."
+      }
+    ]
+  }
+}
