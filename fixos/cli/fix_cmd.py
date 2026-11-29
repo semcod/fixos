@@ -537,6 +537,7 @@ def auto_cmd(
     from fixos.cli._auto_cleanup import (
         cleanup_additional_caches,
         cleanup_docker_builder,
+        preview_disk_candidates,
     )
     from fixos.cli._cleanup_space import (
         _cleanup_build_caches,
@@ -606,6 +607,11 @@ def auto_cmd(
         nonlocal current_free_bytes
         if not dry_run:
             current_free_bytes = shutil.disk_usage("/").free
+
+    disk_candidates: dict[str, Any] = {"removable": [], "protected_active": []}
+    if disc and clean_user_cache and (dry_run or json_output or output):
+        # Read-only preview taken before any cleanup stage runs.
+        disk_candidates = preview_disk_candidates()
 
     memory_scan: dict[str, Any] = {
         "top_processes": [],
@@ -993,6 +999,7 @@ def auto_cmd(
         "swap_freed_bytes": swap_freed_bytes,
         "swap_used_before_human": _format_bytes(before_memory["swap_used_bytes"]),
         "swap_used_after_human": _format_bytes(after_memory["swap_used_bytes"]),
+        "disk_candidates": disk_candidates,
         "memory_top_processes": memory_scan.get("top_processes", []),
         "memory_candidates": memory_scan.get("candidates", []),
         "memory_closed_apps": memory_close_result.get("closed", []),

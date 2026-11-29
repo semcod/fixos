@@ -187,6 +187,9 @@ def auto_cli(monkeypatch):
     docker = Mock(side_effect=lambda **k: print("docker progress", flush=True))
     monkeypatch.setattr(auto, "cleanup_additional_caches", extra)
     monkeypatch.setattr(auto, "cleanup_docker_builder", docker)
+    monkeypatch.setattr(
+        auto, "preview_disk_candidates", lambda *a, **k: {"removable": [], "protected_active": []}
+    )
     return extra, docker
 
 
@@ -528,3 +531,76 @@ def test_quick_snapshot_reflects_go_and_python_caches_in_safe_reclaim(
 
 
 
+
+
+def _fake_proc(root, pid, cwd=None, cmdline=""):
+    entry = root / str(pid)
+    entry.mkdir(parents=True)
+    (entry / "cmdline").write_bytes(cmdline.replace(" ", "\0").encode())
+    if cwd is not None:
+        (entry / "cwd").symlink_to(cwd)
+    return entry
+
+
+def test_active_process_protects_cache_and_preview_lists_it(tmp_path):
+    home = tmp_path / "home"
+    uv_cache = put(home, ".cache/uv/wheels/a.whl").parent.parent
+    pip_cache = put(home, ".cache/pip/http/b").parent.parent
+    tool = put(home, ".local/share/uv/tools/ruff/bin/ruff")
+    project = put(home, "src/project/main.py")
+    proc = tmp_path / "proc"
+    _fake_proc(proc, 100, cwd=uv_cache / "wheels", cmdline="uv pip install")
+
+    removable = [c["path"] for c in auto.additional_cache_candidates(home, proc=proc)]
+    preview = auto.preview_disk_candidates(home, proc=proc)
+
+    assert uv_cache not in removable and pip_cache in removable
+    assert [c["path"] for c in preview["protected_active"]] == [str(uv_cache)]
+    assert preview["protected_active"][0]["reason"] == "active_process"
+    assert [c["path"] for c in preview["removable"]] == [str(pip_cache)]
+    # Nothing outside the known regenerable caches is ever offered.
+    offered = {c["path"] for c in preview["removable"] + preview["protected_active"]}
+    assert not any(str(tool) in p or str(project) in p for p in offered)
+    assert tool.exists() and project.exists() and uv_cache.exists()
+    json.dumps(preview)
+
+
+def test_cmdline_reference_protects_cache(tmp_path):
+    home = tmp_path / "home"
+    ruff_cache = put(home, ".cache/ruff/leaf/cache").parent.parent
+    proc = tmp_path / "proc"
+    _fake_proc(proc, 7, cmdline=f"ruff check --cache-dir {ruff_cache}")
+
+    assert auto.additional_cache_candidates(home, proc=proc) == []
+
+
+def test_cleanup_skips_active_cache_but_removes_idle_cache(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setattr(Path, "home", lambda: home)
+    busy = put(home, ".cache/uv/wheels/a.whl").parent.parent
+    idle = put(home, ".cache/pip/http/b").parent.parent
+    proc = tmp_path / "proc"
+    _fake_proc(proc, 5, cwd=busy)
+    original = auto._scan_cache_candidates
+    monkeypatch.setattr(auto, "_scan_cache_candidates", lambda h, _p: original(h, proc))
+
+    auto.cleanup_additional_caches(dry_run=False, yes=True)
+
+    assert busy.exists() and not idle.exists()
+
+
+def test_auto_dry_run_json_exposes_disk_candidates_without_deleting(
+    auto_cli, monkeypatch, tmp_path
+):
+    cache = put(tmp_path, ".cache/pip/http/b").parent.parent
+    preview = {
+        "removable": [{"path": str(cache), "description": "~/.cache/pip", "size_bytes": 6}],
+        "protected_active": [],
+    }
+    monkeypatch.setattr(auto, "preview_disk_candidates", lambda *a, **k: preview)
+
+    result = _cli_runner().invoke(cli, ["auto", "--json", "--dry-run", "--disc"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["disk_candidates"] == preview
+    assert cache.exists()
