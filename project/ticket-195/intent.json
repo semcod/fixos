@@ -1,0 +1,86 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-195",
+  "summary": "Add disk candidate preview and active cache protection to fixos auto",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-195/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_auto_cleanup.py",
+    "fixos/cli/fix_cmd.py",
+    "tests/unit/test_auto_cleanup.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "25ce90327f4d818c1f275312fc5650f90adf76dd",
+    "outcome": "fixos auto --dry-run --json lists the disk-cache candidates it would remove and those it protects because a live process uses them; caches in active use are no longer offered for removal.",
+    "nonGoals": [
+      "New cache locations or deletion rules",
+      "Touching ~/.local/share/uv, project data or any non-regenerable path",
+      "Changing memory candidates or Docker cleanup"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 40,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add a read-only /proc observation (cwd, exe, command line) to the additional-cache scan, split candidates into removable and protected_active, and expose both as an additive disk_candidates key of the auto summary taken before any cleanup stage.",
+      "components": [
+        {
+          "name": "auto-cleanup",
+          "paths": [
+            "fixos/cli/_auto_cleanup.py",
+            "fixos/cli/fix_cmd.py",
+            "tests/unit/test_auto_cleanup.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "fixos auto JSON gains an additive disk_candidates key"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit; the JSON key is additive and the previous candidate rules remain."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Governance gate passes with 0 errors."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "wellman run --root $PWD --allow-primary-venv -- python -m pytest -q tests/unit/test_auto_cleanup.py"
+        ],
+        "evidence": "Tests cover active-process protection (cwd and command line), idle caches still removed, uv tools and project data never offered, and the JSON preview deleting nothing."
+      }
+    ]
+  }
+}

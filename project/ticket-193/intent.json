@@ -24,7 +24,7 @@
   "integrationTicket": null,
   "delivery": {
     "targetBranch": "main",
-    "acceptedBaseSha": "1c1b240289e4ca21d3588eda766e51d64f045405",
+    "acceptedBaseSha": "b20dbefc4fa7ca1b6d04dfa40f001dcfc69c415c",
     "outcome": "Publish the compact wellmanifest/docs v2 analysis report documenting exact measured paths vs cleanup scope, symlink/mount and overlap semantics, and verification from semcod/fixos#258 to close semcod/fixos#248.",
     "complexity": "S",
     "estimatedMinutes": 20,
@@ -64,7 +64,7 @@
       {
         "criterion": "AC-01",
         "commands": [
-          "python3 <wellmanifest/docs>/docs/standard/check.py --root . --standard-revision 19efafbeb18923cfd51cc69bd519330488500137 --base 1c1b240289e4ca21d3588eda766e51d64f045405 --deliverable docs/ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md"
+          "python3 <wellmanifest/docs>/docs/standard/check.py --root . --standard-revision 19efafbeb18923cfd51cc69bd519330488500137 --base b20dbefc4fa7ca1b6d04dfa40f001dcfc69c415c --deliverable docs/ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md"
         ],
         "evidence": "wellmanifest/docs placement and compact v2 checks pass with 0 findings."
       },

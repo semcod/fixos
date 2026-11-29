@@ -1,0 +1,73 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-197",
+  "summary": "Update CHANGELOG and TODO for 2.8.0 release",
+  "workstream": "governance",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-197/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "CHANGELOG.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "24451ffc2f5099b33d1b8f0f3a593ba7650bd272",
+    "targetBranch": "main",
+    "outcome": "Document fixos 2.8.0 (and 2.7.4) changes in CHANGELOG.md and prune delivered items from TODO.md, retaining only verified active external and owner-gated blockers.",
+    "nonGoals": [
+      "Change runtime code",
+      "Add runtime dependencies"
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Cut [2.8.0] - 2026-11-29 (and [2.7.4]) in CHANGELOG.md while preserving [Unreleased] at top; refresh TODO.md to verified 2026-11-29 blocked items.",
+      "components": [
+        {
+          "name": "release-notes",
+          "paths": [
+            "CHANGELOG.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit on ticket/197-update-changelog-and-todo-for-2-8-0-release."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh --base origin/main",
+          "wellman run --root $PWD --allow-primary-venv -- python -m pytest -q tests/unit/test_version_parity.py"
+        ],
+        "evidence": "CHANGELOG.md and TODO.md reflect 2.8.0 state; governance gate and version parity test pass."
+      }
+    ]
+  }
+}

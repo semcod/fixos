@@ -4,17 +4,27 @@ Aktualna, ręcznie zweryfikowana lista zadań projektu. Zakończone pozycje są
 przenoszone do sekcji `Unreleased` / wydań w [CHANGELOG.md](CHANGELOG.md),
 zamiast pozostawać tutaj jako rosnąca lista zaznaczonych pól.
 
-Ostatni przegląd: 2026-11-19.
+Ostatni przegląd: 2026-11-29.
 
-## Zablokowane zewnętrznie i obce dzierżawy
+## Zablokowane zewnętrznie i decyzje właściciela
 
 - [ ] Odblokować i dokończyć poprawkę uprawnień plików regularnych w `_remove_tree`
   (`#206` / `PLF-21827` / `ticket-161`). Stan: `BLOCKED` na zewnętrznym właścicielu
-  `subactor/coding-agent#322` (`_prior_project_attempt` pod projekcją statusu `0.20.162`).
-- [ ] Kontynuować cel wolnego miejsca i selekcję kandydatów (`#210`–`#213` /
-  `PLF-21828`–`PLF-21831` / `ticket-163`). Stan: `BLOCKED` na zarządzanym
-  przekazaniu dzierżawy (`owner_handoff`) od `agent:cline` przy `POLICY_DISABLED`
-  dla automatycznego `idleTakeover`.
+  `subactor/coding-agent#322` i obcej dzierżawie `agent:coding-agent`; uruchomiono
+  kampanię Heyasa `eaeb1939-e028-5c09-972f-0c42d395b3ea`.
+- [ ] Dokończyć publikację kanonicznych raportów `docs/ANALYSIS/*` dla `#248`
+  (`PR #259` / `ticket-193`) oraz `#246` (`PLF-21836`). Stan: `BLOCKED` na
+  autoryzacji właściciela `archive-and-retire` dla kwarantannowanych worktree
+  `/home/tom/github/subactor/.worktrees/.quarantine/PLF-31030-*` nakładających
+  się na `.governance/standard-adoption.json`; zweryfikowane kopie SHA-256 i łatka
+  są przygotowane w `.subactor/recovery/plf-31030-quarantine-20261129/`.
+- [ ] Natywny skaner dużych plików (`top-files`) i jego integracja w Pythonie
+  (`#245` / `#250`). Stan: `BLOCKED` na zadaniach upstream `PLF-001` / `PLF-002`
+  w repozytorium `semcod/fixos-native`.
+- [ ] Kwalifikacja i rozstrzygnięcie katalogów kopii zapasowych właściciela
+  `/home/tom/github-layout-rescue-20260820` (`49.0 GiB`, aktywny proces Python
+  PID 3887), `/home/tom/bck` oraz `/home/tom/gitive-isolated` (`#247` /
+  `PLF-21837`). Stan: `BLOCKED` na `owner-decision`.
 
 ## Zasady utrzymania
 
