@@ -16,6 +16,7 @@ from fixos.diagnostics.host_anomalies import (
     scan_all,
     scan_processes,
 )
+from fixos.diagnostics.process_states import summarize_process_states
 
 _ORDER = {"high": 0, "medium": 1, "review": 2, "safe": 3, "low": 4, "protected": 5}
 
@@ -80,6 +81,7 @@ def anomalies(
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "scan_scope": "processes",
             "findings": scan_processes(),
+            "process_states": summarize_process_states(),
             "reclaimable_bytes": 0,
         }
     else:
@@ -115,6 +117,15 @@ def anomalies(
         click.echo(f"    {item['detail']}")
         for command in item["suggested_commands"]:
             click.echo(f"    $ {command}")
+    states = report.get("process_states")
+    if states and (states["uninterruptible_d_count"] or states["zombie_count"]):
+        click.echo(
+            f"\nStany procesów: {states['uninterruptible_d_count']} w oczekiwaniu "
+            f"nieprzerywalnym (D), {states['zombie_count']} zombie (Z), "
+            f"razem {states['total_tasks']}."
+        )
+        for group in states["uninterruptible_groups"]:
+            click.echo(f"    D {group['count']}x {group['comm']} @ {group['wchan']}")
     click.echo(
         f"\nDo odzyskania po przeglądzie: {_format_bytes(report['reclaimable_bytes'])}"
     )
