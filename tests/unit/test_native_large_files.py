@@ -304,6 +304,7 @@ class TestAnalyzeLargeFilesIntegration:
         assert native_report["scan"]["unique_large_files"] == python_report["scan"]["unique_large_files"] == 2
         assert native_report["scan"]["symlinks_skipped"] == python_report["scan"]["symlinks_skipped"] == 1
 
-        strip_age = lambda rows: [{k: v for k, v in row.items() if k not in {"age_days", "observed_paths"}} | {"observed_paths": sorted(row["observed_paths"])} for row in rows]
+        def strip_age(rows):
+            return [{k: v for k, v in row.items() if k not in {"age_days", "observed_paths"}} | {"observed_paths": sorted(row["observed_paths"])} for row in rows]
         assert strip_age(native_report["files"]) == strip_age(python_report["files"])
         assert native_report["groups"] == python_report["groups"]
