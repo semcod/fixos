@@ -31,6 +31,8 @@ Ta dokumentacja dotyczy narzędzia do diagnostyki i naprawy systemu fixOS.
 
 ## Standardy i diagnostyka
 
+- [Audyt zakresu pomiaru, czyszczenia i nakładania ścieżek usług](ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md)
+  — mapa porównawcza `SERVICE_PATHS` i `ServiceCleaner`, semantyka dowiązań i granic montowania oraz zamknięcie `#248` (`PR #258`).
 - [Audyt synchronizacji Planfile–GitHub i pętli Heyasa](ANALYSIS/PLANFILE_GITHUB_SYNC_AUDIT.md)
   — dwukierunkowy worker systemd (`#170`), kanarek `PLF-21826` (`#202`), pełny
   kanarek merge Heyasa → Willman → Validator (`#171` / `#209` / `PR #214`) oraz
