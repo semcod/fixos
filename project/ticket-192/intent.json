@@ -1,0 +1,94 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-192",
+  "summary": "Deduplicate overlapping service roots and fail closed on unknown cleanup scope",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-192/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/service_cleanup.py",
+    "fixos/diagnostics/service_scanner.py",
+    "tests/unit/test_service_cleanup.py",
+    "tests/unit/test_service_scanner.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "16c7c544a50f4648aaa024be376900b68f108a20",
+    "outcome": "Audit and remediate measured path vs cleanup scope discrepancies, symlink/mount and overlapping root double-counting in ServiceDataScanner, and fail-closed validation on unknown or symlinked paths in ServiceCleaner without altering Cargo or /tmp behavior.",
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Do not modify ServiceType.CARGO or /tmp cleanup logic.",
+      "Do not delete host caches or files during audit.",
+      "Standalone docs/ANALYSIS/ documentation belongs to an integration-workstream ticket."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Align SERVICE_PATHS for VAGRANT/FLUTTER/VSCODE with actual cleanup scope, add canonical symlink deduplication and same-filesystem parent-child size deduction in ServiceDataScanner, and enforce fail-closed non-symlink root-anchored validation across ServiceCleaner helpers.",
+      "components": [
+        {
+          "name": "diagnostics",
+          "paths": [
+            "fixos/diagnostics/service_scanner.py",
+            "fixos/diagnostics/service_cleanup.py",
+            "tests/unit/test_service_scanner.py",
+            "tests/unit/test_service_cleanup.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit touching fixos/diagnostics/service_scanner.py, fixos/diagnostics/service_cleanup.py, and their unit tests."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_service_scanner.py tests/unit/test_service_cleanup.py tests/unit/test_cache_discovery.py"
+        ],
+        "evidence": "All targeted scanner, cleanup, and cache discovery regression tests pass."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m ruff check fixos/diagnostics/service_scanner.py fixos/diagnostics/service_cleanup.py tests/unit/test_service_scanner.py tests/unit/test_service_cleanup.py",
+          "pytest -q"
+        ],
+        "evidence": "Ruff check has zero errors and full test suite passes without regressions."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Local governance check passes with 0 errors and 0 warnings."
+      }
+    ]
+  }
+}
