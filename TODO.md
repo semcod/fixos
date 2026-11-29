@@ -12,12 +12,6 @@ Ostatni przegląd: 2026-11-29.
   (`#206` / `PLF-21827` / `ticket-161`). Stan: `BLOCKED` na zewnętrznym właścicielu
   `subactor/coding-agent#322` i obcej dzierżawie `agent:coding-agent`; uruchomiono
   kampanię Heyasa `eaeb1939-e028-5c09-972f-0c42d395b3ea`.
-- [ ] Dokończyć publikację kanonicznych raportów `docs/ANALYSIS/*` dla `#248`
-  (`PR #259` / `ticket-193`) oraz `#246` (`PLF-21836`). Stan: `BLOCKED` na
-  autoryzacji właściciela `archive-and-retire` dla kwarantannowanych worktree
-  `/home/tom/github/subactor/.worktrees/.quarantine/PLF-31030-*` nakładających
-  się na `.governance/standard-adoption.json`; zweryfikowane kopie SHA-256 i łatka
-  są przygotowane w `.subactor/recovery/plf-31030-quarantine-20261129/`.
 - [ ] Natywny skaner dużych plików (`top-files`) i jego integracja w Pythonie
   (`#245` / `#250`). Stan: `BLOCKED` na zadaniach upstream `PLF-001` / `PLF-002`
   w repozytorium `semcod/fixos-native`.
