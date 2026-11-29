@@ -1,7 +1,14 @@
 ## [Unreleased]
 
+## [2.8.0] - 2026-11-29
+
 ### Added
 
+- `fixos anomalies --processes-only`: lekki raport stanów procesów Linuksa oddzielający nieprzerywalne oczekiwania I/O `D` (zgrupowane po `comm` i `wchan` z przykładowymi PID) od procesów zombie `Z`, bez skanowania dysku (`#242` / `PR #260` / `ticket-194`).
+- `fixos auto --json`: pole `disk_candidates` z jawnym podziałem katalogów cache na bezpieczne do usunięcia (`removable`) oraz chronione przez aktywne procesy (`protected_active` na podstawie otwartych deskryptorów i `cwd` w `/proc`) przed uruchomieniem etapów czyszczenia (`#213` / `PR #261` / `ticket-195`).
+- `fixos auto`: propozycja zamknięcia bezczynnych aplikacji GUI zajmujących pamięć (`memory_candidates`) przy krytycznym zużyciu RAM lub swapu (`PR #256` / `ticket-190`).
+- Emisja ustrukturyzowanych rekordów `uritime.urtlog.record/v2` dla podsumowań diagnostyki i blokad (`veto`) czyszczenia (`PR #240` / `ticket-185`).
+- Egzekwowanie 6 twardych blokad (`hard vetos`) standardu `wellmanifest/git-lifecycle` w skanerze projektów (`PR #239` / `ticket-184`).
 - `fixos cleanup --docker-networks [--days N]` oraz `-c docker-networks`:
   bezpieczny podgląd i usuwanie niestandardowych sieci Docker bez endpointów,
   z ochroną sieci aktywnych/wbudowanych i końcowym testem puli adresowej.
@@ -37,6 +44,9 @@
 
 ### Changed
 
+- Podniesiono wersję pakietu `fixos` do `2.8.0` w `VERSION` i `pyproject.toml` (`PR #262` / `ticket-196`).
+- Flagi `--state-old` oraz `--projects-old` w `fixos auto` wymagają teraz jawnego włączenia (`opt-in`) zamiast uruchamiania domyślnego (`PR #257` / `ticket-191`).
+- Włączono politykę `coordination.idleTakeover` w `.governance/manifest.json` (`PR #253` / `ticket-189`).
 - Zrekoncyliowano projekcję `.governance/standard-adoption.json` po aktualizacji
   pakietu `wellmanifest/new-project` do `0.20.162` (skrót `manifest.json`,
   poziomy S4 i wpis `wellmanifest/docs@0.6.0`).
@@ -53,6 +63,11 @@
 
 ### Fixed
 
+- `fixos auto` przerywa kolejne etapy czyszczenia dysku natychmiast po osiągnięciu docelowego progu wolnego miejsca (`--free-target-gb` / cel domyślny) i weryfikuje cel po każdym etapie (`#210`, `#211`, `#212` / `PR #255` / `ticket-163`).
+- Deduplikacja nakładających się katalogów usług (`VAGRANT`/`VBOX`, `FLUTTER`/`DART`, `STEAM`, `VSCODE`, `BRAVE`, `SPOTIFY`) oraz blokada `fail-closed` dla nieznanych lub niezakotwiczonych ścieżek czyszczenia (`PR #258` / `ticket-192`).
+- Utwardzono kontrakt kompletności `measure_batch` i `scan_dir_native` w `native_scan.py` oraz bezpieczne zachowywanie częściowych pomiarów i błędów dostępu bez oznaczania niepełnego skanu jako kompletnego (`PR #252` / `ticket-188`, `PR #254` / `ticket-179`).
+- Obsługa skanowania i czyszczenia cache przeglądarek Flatpak (Firefox, Microsoft Edge) w `fixos cleanup` (`PR #251` / `ticket-187`).
+- Respektowanie flagi `--yes` w czyszczeniu pojedynczej usługi oraz ochrona przed zawieszeniem bez TTY w `fixos dns --fix` (`PR #241` / `ticket-186`).
 - Szacunek Dockera w opcji `[1]` nie obiecuje już całej puli RECLAIMABLE przy
   filtrze `until=30d` (świeże unused images nie były kasowane, a UI pokazywało
   0.00 GB).
@@ -82,6 +97,12 @@
 - Skrócono domyślną diagnostykę przez równoległe moduły i usunięcie
   rekurencyjnych skanów `/` oraz `/home` z szybkich kontroli.
 - Czyszczenie cache JetBrains trafia w aktualną ścieżkę i wymaga zamknięcia IDE.
+
+## [2.7.4] - 2026-11-23
+
+### Added
+
+- Deterministyczna diagnostyka i naprawa DNS (`fixos dns`, wtyczka `auto`) oraz wydanie `2.7.4` (`PR #237` / `ticket-182`, `PR #238` / `ticket-183`).
 
 ## [2.7.3] - 2026-11-19
 
