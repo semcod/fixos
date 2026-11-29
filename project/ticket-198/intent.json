@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-198",
+  "summary": "Publish bounded github inventory and candidate qualification audit report",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-198/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/ANALYSIS/GITHUB_BOUNDED_INVENTORY_AUDIT.md",
+    "docs/README.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "1ab0708911bfa7e10b7c3045e6cd179184871678",
+    "targetBranch": "main",
+    "outcome": "Publish compact wellmanifest/docs v2 analysis report docs/ANALYSIS/GITHUB_BOUNDED_INVENTORY_AUDIT.md covering the bounded github workspace inventory, prior incomplete roots, cammesh targets, and bioxfoundry ChemOS/lab ZIP qualification to close semcod/fixos#246.",
+    "nonGoals": [
+      "Deleting workspace files or modifying Python scanner logic"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add compact v2 report docs/ANALYSIS/GITHUB_BOUNDED_INVENTORY_AUDIT.md indexed from docs/README.md using adopted wellmanifest/docs v2 schema and refresh .governance/standard-adoption.json S0 digest.",
+      "components": [
+        {
+          "name": "docs-audit",
+          "paths": [
+            "docs/ANALYSIS/GITHUB_BOUNDED_INVENTORY_AUDIT.md",
+            "docs/README.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit adding docs/ANALYSIS/GITHUB_BOUNDED_INVENTORY_AUDIT.md and its docs/README.md entry."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 <wellmanifest/docs>/docs/standard/check.py --root . --standard-revision 19efafbeb18923cfd51cc69bd519330488500137 --base 1ab0708911bfa7e10b7c3045e6cd179184871678 --deliverable docs/ANALYSIS/GITHUB_BOUNDED_INVENTORY_AUDIT.md"
+        ],
+        "evidence": "wellmanifest/docs compact v2 and deliverable checks pass with 0 findings."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Repository governance gate and parity tests pass."
+      }
+    ]
+  }
+}

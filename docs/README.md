@@ -31,6 +31,8 @@ Ta dokumentacja dotyczy narzędzia do diagnostyki i naprawy systemu fixOS.
 
 ## Standardy i diagnostyka
 
+- [Ograniczona inwentaryzacja /home/tom/github i kwalifikacja kandydatów](ANALYSIS/GITHUB_BOUNDED_INVENTORY_AUDIT.md)
+  — pomiar wsadowy 113 katalogów, weryfikacja `fixos-native` dla 5 niepełnych drzew oraz kwalifikacja artefaktów `cammesh` i `bioxfoundry` (`#246`).
 - [Audyt zakresu pomiaru, czyszczenia i nakładania ścieżek usług](ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md)
   — mapa porównawcza `SERVICE_PATHS` i `ServiceCleaner`, semantyka dowiązań i granic montowania oraz zamknięcie `#248` (`PR #258`).
 - [Audyt synchronizacji Planfile–GitHub i pętli Heyasa](ANALYSIS/PLANFILE_GITHUB_SYNC_AUDIT.md)
