@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-193",
+  "summary": "Publish measured vs cleanup scope and overlap audit report",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-193/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md",
+    "docs/README.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "b20dbefc4fa7ca1b6d04dfa40f001dcfc69c415c",
+    "outcome": "Publish the compact wellmanifest/docs v2 analysis report documenting exact measured paths vs cleanup scope, symlink/mount and overlap semantics, and verification from semcod/fixos#258 to close semcod/fixos#248.",
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Modifying Python diagnostics or Cargo and /tmp code already handled separately."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add compact v2 report docs/ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md and index it from docs/README.md using the adopted wellmanifest/docs v2 schema.",
+      "components": [
+        {
+          "name": "docs-audit",
+          "paths": [
+            "docs/ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md",
+            "docs/README.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit adding docs/ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md and its docs/README.md index entry."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 <wellmanifest/docs>/docs/standard/check.py --root . --standard-revision 19efafbeb18923cfd51cc69bd519330488500137 --base b20dbefc4fa7ca1b6d04dfa40f001dcfc69c415c --deliverable docs/ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md"
+        ],
+        "evidence": "wellmanifest/docs placement and compact v2 checks pass with 0 findings."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Repository governance check passes with 0 errors and 0 warnings."
+      }
+    ]
+  }
+}
