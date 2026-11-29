@@ -86,10 +86,50 @@ def _raise_os_error(error: OSError) -> None:
     raise error
 
 
-def additional_cache_candidates(home: Path | None = None) -> list[dict]:
-    from fixos.cli._cleanup_space import _dir_sizes
+MAX_PROC_SCAN = 20000
+_PROC_LINKS = ("cwd", "exe")
 
-    home = home or Path.home()
+
+def _inside(path: Path, root: Path) -> bool:
+    return path == root or root in path.parents
+
+
+def active_cache_paths(paths: list[Path], proc: Path = Path("/proc")) -> set[Path]:
+    """Candidate caches that a live process is using right now (read-only).
+
+    A cache counts as active when a process has its working directory or
+    executable inside it, or names it on its command line. Age alone never
+    proves that a cache is idle. Unreadable processes are ignored; the scan is
+    bounded and never follows or modifies anything.
+    """
+    if not paths:
+        return set()
+    active: set[Path] = set()
+    try:
+        entries = [e for e in proc.iterdir() if e.name.isdigit()][:MAX_PROC_SCAN]
+    except OSError:
+        return active
+    for entry in entries:
+        observed: list[Path] = []
+        for name in _PROC_LINKS:
+            try:
+                observed.append(Path(os.readlink(entry / name)))
+            except OSError:
+                continue
+        try:
+            raw = (entry / "cmdline").read_bytes()
+        except OSError:
+            raw = b""
+        arguments = raw.replace(b"\0", b" ").decode("utf-8", "replace")
+        for path in paths:
+            if path in active:
+                continue
+            if any(_inside(item, path) for item in observed) or str(path) in arguments:
+                active.add(path)
+    return active
+
+
+def _cache_paths(home: Path) -> list[Path]:
     paths = [home / relative for relative in _CACHE_PATHS]
     for browser in _BROWSERS:
         root = home / ".cache" / browser
@@ -106,18 +146,54 @@ def additional_cache_candidates(home: Path | None = None) -> list[dict]:
             profiles = []
         for profile in [root, *profiles]:
             paths.extend(profile / leaf for leaf in _BROWSER_LEAVES)
-    paths = sorted({p for p in paths if cache_path_allowed(home, p)})
+    return sorted({p for p in paths if cache_path_allowed(home, p)})
+
+
+def _scan_cache_candidates(
+    home: Path, proc: Path
+) -> tuple[list[dict], list[dict]]:
+    from fixos.cli._cleanup_space import _dir_sizes
+
+    paths = _cache_paths(home)
     sizes = _dir_sizes(paths)
-    return [
-        {
+    in_use = active_cache_paths(paths, proc)
+    removable: list[dict] = []
+    protected: list[dict] = []
+    for p in paths:
+        size = sizes.get(str(p), 0)
+        if size <= 0:
+            continue
+        entry = {
             "path": p,
             "description": f"~/{p.relative_to(home)}",
-            "size_bytes": sizes.get(str(p), 0),
+            "size_bytes": size,
             "note": "regenerowalny cache",
         }
-        for p in paths
-        if sizes.get(str(p), 0) > 0
-    ]
+        if p in in_use:
+            protected.append({**entry, "note": "w użyciu", "reason": "active_process"})
+        else:
+            removable.append(entry)
+    return removable, protected
+
+
+def additional_cache_candidates(
+    home: Path | None = None, *, proc: Path = Path("/proc")
+) -> list[dict]:
+    """Regenerable caches that no live process is using."""
+    return _scan_cache_candidates(home or Path.home(), proc)[0]
+
+
+def preview_disk_candidates(
+    home: Path | None = None, *, proc: Path = Path("/proc")
+) -> dict:
+    """JSON-serializable preview of what ``fixos auto`` would select; deletes nothing."""
+    home = home or Path.home()
+    removable, protected = _scan_cache_candidates(home, proc)
+
+    def plain(items: list[dict]) -> list[dict]:
+        return [{**item, "path": str(item["path"])} for item in items]
+
+    return {"removable": plain(removable), "protected_active": plain(protected)}
 
 
 def cleanup_additional_caches(*, dry_run: bool, yes: bool) -> None:
