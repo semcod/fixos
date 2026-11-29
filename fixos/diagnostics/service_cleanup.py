@@ -1715,12 +1715,17 @@ class ServiceCleaner:
             return RiskLevel.REVIEW.value
 
         if service_type == ServiceType.BRAVE:
-            if "/Cache" in normalized_path or normalized_path.endswith(
-                ("GPUCache", "Code Cache")
-            ):
+            if not path or ServiceCleaner._is_symlink_path(path):
+                return RiskLevel.REVIEW.value
+            candidate = Path(os.path.realpath(os.path.expanduser(path)))
+            cache_root = (Path.home() / ".cache" / "BraveSoftware").resolve()
+            config_root = (Path.home() / ".config" / "BraveSoftware").resolve()
+            if candidate == cache_root or cache_root in candidate.parents:
                 return RiskLevel.SAFE.value
-            if normalized_path.endswith("BraveSoftware") or "/BraveSoftware/" in (
-                normalized_path
+            if config_root in candidate.parents and candidate.name in (
+                "Cache",
+                "Code Cache",
+                "GPUCache",
             ):
                 return RiskLevel.SAFE.value
             return RiskLevel.REVIEW.value
@@ -2085,6 +2090,11 @@ class ServiceCleaner:
         return descriptions.get(service_type, f"{service_type.value} data")
 
     @staticmethod
+    def _is_symlink_path(path: str) -> bool:
+        expanded = os.path.expanduser(path).rstrip("/\\")
+        return bool(expanded) and os.path.islink(expanded)
+
+    @staticmethod
     def get_cleanup_command(service_type, path: str) -> str:
         """Get a bounded cleanup command for a scanned service path.
 
@@ -2094,6 +2104,9 @@ class ServiceCleaner:
         containers or volumes.
         """
         from .service_scanner import ServiceType
+
+        if not isinstance(service_type, ServiceType) or service_type == ServiceType.UNKNOWN:
+            return ""
 
         protected_without_bulk_cleanup = {
             ServiceType.JETBRAINS,
@@ -2208,19 +2221,21 @@ class ServiceCleaner:
 
     @staticmethod
     def _discovered_cache_cleanup_command(path: str) -> str:
-        """Build a command only for an XDG cache/config discovery result."""
+        """Build a command only for a non-symlink strict child of ~/.cache or ~/.config."""
+        if not path or not path.strip() or ServiceCleaner._is_symlink_path(path):
+            return ""
         candidate = Path(os.path.realpath(os.path.expanduser(path)))
         home = Path.home().resolve()
-        allowed_roots = (home / ".cache", home / ".config")
-        if not any(
-            candidate == root or root in candidate.parents for root in allowed_roots
-        ):
+        allowed_roots = ((home / ".cache").resolve(), (home / ".config").resolve())
+        if not any(root in candidate.parents for root in allowed_roots):
             return ""
         return f"rm -rf -- {shlex.quote(str(candidate))}"
 
     @staticmethod
     def _spotify_cleanup_command(path: str) -> str:
-        """Clean Spotify's rebuildable cache, never offline application data."""
+        """Clean Spotify's rebuildable cache, never symlinks or offline application data."""
+        if not path or not path.strip() or ServiceCleaner._is_symlink_path(path):
+            return ""
         candidate = Path(os.path.realpath(os.path.expanduser(path)))
         cache_root = (Path.home() / ".cache" / "spotify").resolve()
         if candidate == cache_root or cache_root in candidate.parents:
@@ -2229,19 +2244,26 @@ class ServiceCleaner:
 
     @staticmethod
     def _chrome_cleanup_command(path: str) -> str:
-        """Build a path-aware Chrome cleanup command.
+        """Build a path-aware Chrome cleanup command, failing closed on unknown paths.
 
         Chrome keeps cache data both in the dedicated cache directory and
         inside the profile tree. Cleaning only the global cache leaves the
         largest profile caches untouched, so we remove common cache
         directories under the scanned profile path as well.
         """
+        if not path or not path.strip() or ServiceCleaner._is_symlink_path(path):
+            return ""
         expanded_path = os.path.expanduser(path).rstrip("/")
-        cache_root = os.path.expanduser("~/.cache/google-chrome").rstrip("/")
+        candidate = Path(os.path.realpath(expanded_path))
+        home = Path.home().resolve()
+        cache_root = (home / ".cache" / "google-chrome").resolve()
+        config_root = (home / ".config" / "google-chrome").resolve()
         quoted_path = shlex.quote(expanded_path)
 
-        if expanded_path == cache_root or expanded_path.startswith(f"{cache_root}/"):
+        if candidate == cache_root or cache_root in candidate.parents:
             return f"rm -rf {quoted_path}"
+        if not (candidate == config_root or config_root in candidate.parents):
+            return ""
 
         cache_dir_names = [
             "Cache",
@@ -2263,26 +2285,40 @@ class ServiceCleaner:
 
     @staticmethod
     def _brave_cleanup_command(path: str) -> str:
-        expanded_path = os.path.expanduser(path).rstrip("/")
-        quoted_path = shlex.quote(expanded_path)
-        cache_root = os.path.expanduser("~/.cache/BraveSoftware").rstrip("/")
-        if expanded_path == cache_root or expanded_path.startswith(f"{cache_root}/"):
-            return f"rm -rf {quoted_path}"
-        return (
-            "rm -rf ~/.cache/BraveSoftware 2>/dev/null || true; "
-            f"rm -rf {quoted_path} 2>/dev/null || true"
-        )
+        """Build a bounded Brave cache command, failing closed on profiles or unknown roots."""
+        if not path or not path.strip() or ServiceCleaner._is_symlink_path(path):
+            return ""
+        candidate = Path(os.path.realpath(os.path.expanduser(path)))
+        home = Path.home().resolve()
+        cache_root = (home / ".cache" / "BraveSoftware").resolve()
+        config_root = (home / ".config" / "BraveSoftware").resolve()
+        if candidate == cache_root or cache_root in candidate.parents:
+            return f"rm -rf -- {shlex.quote(str(candidate))}"
+        if config_root in candidate.parents and candidate.name in (
+            "Cache",
+            "Code Cache",
+            "GPUCache",
+        ):
+            return f"rm -rf -- {shlex.quote(str(candidate))}"
+        return ""
 
     @staticmethod
     def _steam_cleanup_command(path: str) -> str:
-        expanded_path = os.path.expanduser(path).rstrip("/")
-        quoted_path = shlex.quote(expanded_path)
-        if expanded_path.endswith(("shadercache", "appcache")):
-            return f"rm -rf {quoted_path}"
-        return (
-            "rm -rf ~/.local/share/Steam/steamapps/shadercache "
-            "~/.local/share/Steam/appcache 2>/dev/null || true"
+        """Clean Steam shader/app caches only, failing closed on libraries or unknown paths."""
+        if not path or not path.strip() or ServiceCleaner._is_symlink_path(path):
+            return ""
+        candidate = Path(os.path.realpath(os.path.expanduser(path)))
+        home = Path.home().resolve()
+        steam_roots = (
+            (home / ".local" / "share" / "Steam").resolve(),
+            (home / ".steam").resolve(),
         )
+        if any(root in candidate.parents for root in steam_roots) and candidate.name in (
+            "shadercache",
+            "appcache",
+        ):
+            return f"rm -rf -- {shlex.quote(str(candidate))}"
+        return ""
 
     @staticmethod
     def get_preview_command(service_type, path: str) -> str:

@@ -920,3 +920,75 @@ class TestDockerCleanupPlanDeduplication:
         total_safe_docker = round(unused_action["size_gb"] + buildcache_action["size_gb"], 3)
         assert total_safe_docker == 0.330
 
+
+class TestFailClosedCleanupScope:
+    def test_discovered_cache_refuses_bare_xdg_roots_symlinks_and_outside_paths(self, tmp_path, monkeypatch):
+        fake_home = tmp_path / "home"
+        cache_root = fake_home / ".cache"
+        config_root = fake_home / ".config"
+        child_cache = cache_root / "custom-tool"
+        outside = tmp_path / "outside"
+        for d in (child_cache, config_root, outside):
+            d.mkdir(parents=True)
+        sym = cache_root / "alias-tool"
+        sym.symlink_to(child_cache)
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+
+        assert ServiceCleaner.get_cleanup_command(ServiceType.GENERIC_CACHE, str(cache_root)) == ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.GENERIC_CACHE, str(config_root)) == ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.GENERIC_CACHE, str(outside)) == ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.GENERIC_CACHE, str(sym)) == ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.UNKNOWN, str(child_cache)) == ""
+        cmd = ServiceCleaner.get_cleanup_command(ServiceType.GENERIC_CACHE, str(child_cache))
+        assert cmd.startswith("rm -rf -- ") and "custom-tool" in cmd
+
+    def test_brave_chrome_steam_and_spotify_fail_closed_on_unknown_and_symlink_paths(self, tmp_path, monkeypatch):
+        fake_home = tmp_path / "home"
+        brave_cache = fake_home / ".cache" / "BraveSoftware"
+        brave_profile = fake_home / ".config" / "BraveSoftware" / "Brave-Browser" / "Default"
+        brave_subcache = brave_profile / "Cache"
+        chrome_cache = fake_home / ".cache" / "google-chrome"
+        chrome_profile = fake_home / ".config" / "google-chrome" / "Default"
+        steam_root = fake_home / ".local" / "share" / "Steam"
+        steam_shaders = steam_root / "steamapps" / "shadercache"
+        spotify_data = fake_home / ".config" / "spotify" / "Data"
+        outside_shader = tmp_path / "shadercache"
+        for d in (
+            brave_cache,
+            brave_subcache,
+            chrome_cache,
+            chrome_profile,
+            steam_shaders,
+            spotify_data,
+            outside_shader,
+        ):
+            d.mkdir(parents=True)
+        brave_sym = fake_home / ".cache" / "BraveLink"
+        brave_sym.symlink_to(brave_cache)
+        steam_sym = steam_root / "steamapps" / "shaderlink"
+        steam_sym.symlink_to(steam_shaders)
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+
+        # Brave: caches are safe, profile dir & outside/symlink fail closed
+        assert ServiceCleaner.get_risk_level(ServiceType.BRAVE, str(brave_cache)) == "safe"
+        assert ServiceCleaner.get_risk_level(ServiceType.BRAVE, str(brave_subcache)) == "safe"
+        assert ServiceCleaner.get_risk_level(ServiceType.BRAVE, str(brave_profile)) == "review"
+        assert ServiceCleaner.get_cleanup_command(ServiceType.BRAVE, str(brave_cache)) != ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.BRAVE, str(brave_subcache)) != ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.BRAVE, str(brave_profile)) == ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.BRAVE, str(outside_shader)) == ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.BRAVE, str(brave_sym)) == ""
+
+        # Chrome: known roots work; unknown path fails closed
+        assert ServiceCleaner.get_cleanup_command(ServiceType.CHROME, str(chrome_profile)) != ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.CHROME, str(outside_shader)) == ""
+
+        # Steam: only nested shadercache/appcache inside Steam root, never arbitrary dirs or symlinks
+        assert ServiceCleaner.get_cleanup_command(ServiceType.STEAM, str(steam_shaders)) != ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.STEAM, str(outside_shader)) == ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.STEAM, str(steam_root)) == ""
+        assert ServiceCleaner.get_cleanup_command(ServiceType.STEAM, str(steam_sym)) == ""
+
+        # Spotify: config/Data fails closed
+        assert ServiceCleaner.get_cleanup_command(ServiceType.SPOTIFY, str(spotify_data)) == ""
+

@@ -178,7 +178,7 @@ class ServiceDataScanner:
         ServiceType.MAVEN: ["~/.m2/repository"],
         ServiceType.CARGO: ["~/.cargo/registry", "~/.cargo/git"],
         ServiceType.GO: ["~/go/pkg", "~/.go/pkg"],
-        ServiceType.FLUTTER: ["~/.flutter-sdk", "~/flutter", "~/.pub-cache"],
+        ServiceType.FLUTTER: ["~/.flutter-sdk", "~/flutter"],
         ServiceType.DART: ["~/.pub-cache"],
         ServiceType.ANDROID: ["~/Android/Sdk", "~/.android"],
         ServiceType.SNAP: [
@@ -193,7 +193,7 @@ class ServiceDataScanner:
         ServiceType.YUM: ["/var/cache/yum"],
         ServiceType.PACMAN: ["/var/cache/pacman/pkg"],
         ServiceType.ZYPPER: ["/var/cache/zypp"],
-        ServiceType.VAGRANT: ["~/.vagrant.d", "~/VirtualBox VMs"],
+        ServiceType.VAGRANT: ["~/.vagrant.d"],
         ServiceType.VBOX: ["~/VirtualBox VMs", "~/.config/VirtualBox"],
         ServiceType.VMWARE: ["~/vmware", "~/Virtual Machines"],
         ServiceType.NIX: ["~/.nix-profile", "~/.nix-defexpr", "/nix"],
@@ -218,7 +218,11 @@ class ServiceDataScanner:
             "~/.cache/microsoft-edge",
             "~/.var/app/com.microsoft.Edge/cache/microsoft-edge",
         ],
-        ServiceType.VSCODE: ["~/.vscode/extensions", "~/.config/Code/Cache"],
+        ServiceType.VSCODE: [
+            "~/.vscode/extensions",
+            "~/.config/Code/Cache",
+            "~/.config/Code/CachedData",
+        ],
         ServiceType.CURSOR: [
             "~/.config/Cursor/Cache",
             "~/.config/Cursor/CachedData",
@@ -325,6 +329,121 @@ class ServiceDataScanner:
             or details.get("measurement_errors")
         )
 
+    @staticmethod
+    def _canonical_path(path: str) -> Path:
+        return Path(os.path.normcase(os.path.realpath(os.path.expanduser(path))))
+
+    @staticmethod
+    def _same_filesystem(parent: Path, child: Path) -> bool:
+        """Return False only when distinct mount devices are directly observed.
+
+        ``measure_python`` stops at filesystem boundaries, so a nested mount point's
+        size is not included in its parent's measurement and must not be deducted.
+        """
+        try:
+            return os.stat(parent).st_dev == os.stat(child).st_dev
+        except OSError:
+            return True
+
+    @staticmethod
+    def _is_strict_descendant(child: Path, parent: Path) -> bool:
+        return child != parent and child.is_relative_to(parent)
+
+    @classmethod
+    def _entry_canonical_paths(cls, entry: ServiceDataInfo) -> list[Path]:
+        raw_paths = (entry.details or {}).get("paths") or [entry.path]
+        return [cls._canonical_path(p) for p in raw_paths]
+
+    @classmethod
+    def _deduct_nested_child_sizes(
+        cls, entries: list[ServiceDataInfo]
+    ) -> list[ServiceDataInfo]:
+        """Deduct nested same-filesystem descendant entry sizes from ancestor entries."""
+        if len(entries) < 2:
+            return entries
+
+        canon_by_idx = [cls._entry_canonical_paths(item) for item in entries]
+        updated: list[ServiceDataInfo] = []
+        for idx, parent in enumerate(entries):
+            if cls._has_measurement_failure(parent):
+                updated.append(parent)
+                continue
+            parent_paths = canon_by_idx[idx]
+            covered_children: list[tuple[Path, float]] = []
+            for jdx, child in enumerate(entries):
+                if jdx == idx or cls._has_measurement_failure(child):
+                    continue
+                child_paths = canon_by_idx[jdx]
+                if child.size_mb <= 0:
+                    continue
+                if any(
+                    cls._is_strict_descendant(cp, pp)
+                    and cls._same_filesystem(pp, cp)
+                    for pp in parent_paths
+                    for cp in child_paths
+                ):
+                    covered_children.append((child_paths[0], child.size_mb))
+
+            if not covered_children:
+                updated.append(parent)
+                continue
+
+            # Exclude descendants already covered by another selected child entry.
+            top_children: list[tuple[Path, float]] = []
+            for c_path, c_mb in covered_children:
+                if any(
+                    cls._is_strict_descendant(c_path, other_path)
+                    and cls._same_filesystem(other_path, c_path)
+                    for other_path, _ in covered_children
+                    if other_path != c_path
+                ):
+                    continue
+                top_children.append((c_path, c_mb))
+
+            deduct_mb = min(parent.size_mb, sum(c_mb for _, c_mb in top_children))
+            if deduct_mb <= 0:
+                updated.append(parent)
+                continue
+
+            net_mb = round(max(0.0, parent.size_mb - deduct_mb), 2)
+            updated.append(
+                ServiceDataInfo(
+                    service_type=parent.service_type,
+                    name=parent.name,
+                    path=parent.path,
+                    size_mb=net_mb,
+                    size_gb=round(net_mb / 1024, 3),
+                    description=parent.description,
+                    can_cleanup=parent.can_cleanup,
+                    cleanup_command=parent.cleanup_command,
+                    preview_command=parent.preview_command,
+                    safe_to_cleanup=parent.safe_to_cleanup,
+                    impact="high" if net_mb / 1024 > 1.0 else "medium",
+                    items_count=parent.items_count,
+                    details={
+                        **(parent.details or {}),
+                        "gross_size_mb": round(parent.size_mb, 2),
+                        "overlap_deducted_mb": round(deduct_mb, 2),
+                    },
+                    risk_level=parent.risk_level,
+                )
+            )
+        return updated
+
+    def _deduplicate_cross_service_overlaps(
+        self, results: list[ServiceDataInfo]
+    ) -> list[ServiceDataInfo]:
+        """Remove cross-service canonical duplicates and deduct nested overlaps."""
+        deduped: list[ServiceDataInfo] = []
+        seen_canon: set[Path] = set()
+        for entry in results:
+            c_paths = self._entry_canonical_paths(entry)
+            if c_paths and all(cp in seen_canon for cp in c_paths):
+                continue
+            seen_canon.update(c_paths)
+            deduped.append(entry)
+        return self._deduct_nested_child_sizes(deduped)
+
     def scan_all_services(self) -> list[ServiceDataInfo]:
         """Scan all known services for data above threshold."""
         from .cache_discovery import discover_additional_caches
@@ -336,6 +455,7 @@ class ServiceDataScanner:
             service_data = self.scan_service(service_type)
             results.extend(service_data)
 
+        results = self._deduplicate_cross_service_overlaps(results)
         covered_paths = self._collect_covered_paths(results)
         results.extend(
             discover_additional_caches(
@@ -363,12 +483,17 @@ class ServiceDataScanner:
     def scan_service(self, service_type: ServiceType) -> list[ServiceDataInfo]:
         """Scan specific service type for data."""
         results = []
+        seen_canonical: set[Path] = set()
         paths = self.SERVICE_PATHS.get(service_type, [])
         for path_pattern in paths:
             expanded_path = os.path.expanduser(path_pattern)
             matching_paths = glob.glob(expanded_path) or [expanded_path]
             for path in matching_paths:
                 if os.path.exists(path):
+                    canon = self._canonical_path(path)
+                    if canon in seen_canonical:
+                        continue
+                    seen_canonical.add(canon)
                     info = self._analyze_service_path(service_type, path)
                     # An unmeasurable or incomplete entry (slow Docker daemon,
                     # permission error, or analysis failure) must stay visible
@@ -397,13 +522,35 @@ class ServiceDataScanner:
             items[0] if len(items) == 1 else self._merge_service_entries(items)
             for items in groups.values()
         ]
+        merged = self._deduct_nested_child_sizes(merged)
         merged.sort(key=lambda item: item.size_mb, reverse=True)
         return merged
 
     def _merge_service_entries(self, results: list[ServiceDataInfo]) -> ServiceDataInfo:
         """Combine multiple same-risk paths for a service into one summary entry."""
         primary = max(results, key=lambda item: item.size_mb)
-        total_mb = sum(item.size_mb for item in results)
+        canon_paths = [self._canonical_path(item.path) for item in results]
+        overlapping_indices = {
+            idx
+            for idx, cp in enumerate(canon_paths)
+            if any(
+                jdx != idx
+                and (
+                    cp == parent_cp
+                    or (
+                        self._is_strict_descendant(cp, parent_cp)
+                        and self._same_filesystem(parent_cp, cp)
+                    )
+                )
+                for jdx, parent_cp in enumerate(canon_paths)
+                if not (cp == parent_cp and jdx > idx)
+            )
+        }
+        total_mb = sum(
+            item.size_mb
+            for idx, item in enumerate(results)
+            if idx not in overlapping_indices
+        )
         paths = [item.path for item in results]
         any_size_unknown = any(
             bool((item.details or {}).get("size_unknown")) for item in results
@@ -429,6 +576,10 @@ class ServiceDataScanner:
             "paths": paths,
             "merged_count": len(results),
         }
+        if overlapping_indices:
+            merged_details["deduplicated_overlaps"] = [
+                results[idx].path for idx in sorted(overlapping_indices)
+            ]
         if any_size_unknown:
             merged_details["size_unknown"] = True
         if any_failure:

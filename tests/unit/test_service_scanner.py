@@ -558,3 +558,189 @@ class TestIncompleteMeasurementReporting:
         assert "size_unknown" not in entry.details
         assert "measurement_incomplete" not in entry.details
         assert scanner.scan_warnings == []
+
+
+class TestOverlappingRootsAndSymlinkDeduplication:
+    def test_service_paths_align_with_cleanup_scope_and_drop_duplicates(self):
+        assert "~/.pub-cache" not in ServiceDataScanner.SERVICE_PATHS[ServiceType.FLUTTER]
+        assert "~/.pub-cache" in ServiceDataScanner.SERVICE_PATHS[ServiceType.DART]
+        assert "~/VirtualBox VMs" not in ServiceDataScanner.SERVICE_PATHS[ServiceType.VAGRANT]
+        assert "~/VirtualBox VMs" in ServiceDataScanner.SERVICE_PATHS[ServiceType.VBOX]
+        assert "~/.config/Code/CachedData" in ServiceDataScanner.SERVICE_PATHS[ServiceType.VSCODE]
+
+    def test_scan_service_deduplicates_symlink_aliases_within_service(self, tmp_path, monkeypatch):
+        real_dir = tmp_path / "cache" / "thumbnails"
+        real_dir.mkdir(parents=True)
+        alias = tmp_path / "legacy-thumbnails"
+        alias.symlink_to(real_dir)
+        monkeypatch.setitem(
+            ServiceDataScanner.SERVICE_PATHS,
+            ServiceType.THUMBNAILS,
+            [str(real_dir), str(alias)],
+        )
+        measured_paths: list[str] = []
+
+        def fake_measure(path, native=True):
+            measured_paths.append(str(path))
+            return {
+                "bytes": 200 * 1024 * 1024,
+                "entries": 5,
+                "mtime_ns": 0,
+                "atime_ns": 0,
+                "errors": [],
+            }
+
+        monkeypatch.setattr("fixos.diagnostics.service_scanner.measure_tree", fake_measure)
+        scanner = ServiceDataScanner(threshold_mb=50)
+        monkeypatch.setattr(scanner._details_provider, "get_details", lambda *args: {})
+
+        entries = scanner.scan_service(ServiceType.THUMBNAILS)
+
+        assert len(entries) == 1
+        assert entries[0].size_mb == 200.0
+        assert len(measured_paths) == 1
+
+    def test_merge_service_entries_does_not_double_count_nested_same_risk_paths(self, tmp_path):
+        parent = tmp_path / "chrome"
+        child = parent / "Cache"
+        child.mkdir(parents=True)
+        scanner = ServiceDataScanner(threshold_mb=50)
+
+        merged = scanner._merge_service_entries([
+            ServiceDataInfo(
+                service_type=ServiceType.CHROME,
+                name="Chrome",
+                path=str(parent),
+                size_mb=500.0,
+                size_gb=0.488,
+                description="Chrome",
+                can_cleanup=True,
+                cleanup_command="cmd",
+                preview_command="prev",
+                safe_to_cleanup=True,
+                risk_level="safe",
+            ),
+            ServiceDataInfo(
+                service_type=ServiceType.CHROME,
+                name="Chrome",
+                path=str(child),
+                size_mb=150.0,
+                size_gb=0.146,
+                description="Chrome cache",
+                can_cleanup=True,
+                cleanup_command="cmd",
+                preview_command="prev",
+                safe_to_cleanup=True,
+                risk_level="safe",
+            ),
+        ])
+
+        assert merged.size_mb == 500.0
+        assert merged.details["deduplicated_overlaps"] == [str(child)]
+        assert set(merged.details["paths"]) == {str(parent), str(child)}
+
+    def test_steam_cross_risk_merge_deducts_nested_safe_caches_same_fs(self, tmp_path, monkeypatch):
+        steam_root = tmp_path / "Steam"
+        shadercache = steam_root / "steamapps" / "shadercache"
+        appcache = steam_root / "appcache"
+        shadercache.mkdir(parents=True)
+        appcache.mkdir(parents=True)
+
+        sizes = {
+            str(steam_root): 1000.0,
+            str(shadercache): 200.0,
+            str(appcache): 100.0,
+        }
+        monkeypatch.setitem(
+            ServiceDataScanner.SERVICE_PATHS,
+            ServiceType.STEAM,
+            [str(shadercache), str(appcache), str(steam_root)],
+        )
+        scanner = ServiceDataScanner(threshold_mb=50)
+        monkeypatch.setattr(scanner, "_get_path_size_mb", lambda p: sizes.get(p, 0.0))
+        monkeypatch.setattr(scanner._details_provider, "get_details", lambda *args: {})
+        monkeypatch.setattr(
+            ServiceCleaner,
+            "get_risk_level",
+            staticmethod(
+                lambda st, p=None: (
+                    "safe" if str(p or "").endswith(("shadercache", "appcache")) else "dangerous"
+                )
+            ),
+        )
+
+        entries = scanner.scan_service(ServiceType.STEAM)
+
+        assert len(entries) == 2
+        total_mb = round(sum(e.size_mb for e in entries), 2)
+        assert total_mb == 1000.0
+        dangerous = next(e for e in entries if e.risk_level == "dangerous")
+        assert dangerous.size_mb == 700.0
+        assert dangerous.details["gross_size_mb"] == 1000.0
+        assert dangerous.details["overlap_deducted_mb"] == 300.0
+
+    def test_cross_mount_child_is_not_deducted_from_parent(self, tmp_path, monkeypatch):
+        parent = tmp_path / "parent"
+        child = parent / "mount"
+        child.mkdir(parents=True)
+        monkeypatch.setattr(
+            ServiceDataScanner,
+            "_same_filesystem",
+            staticmethod(lambda p, c: False),
+        )
+        scanner = ServiceDataScanner(threshold_mb=50)
+
+        entries = scanner._deduct_nested_child_sizes([
+            ServiceDataInfo(
+                service_type=ServiceType.STEAM,
+                name="Steam",
+                path=str(parent),
+                size_mb=900.0,
+                size_gb=0.879,
+                description="parent",
+                can_cleanup=False,
+                cleanup_command="",
+                preview_command="",
+                safe_to_cleanup=False,
+                risk_level="dangerous",
+            ),
+            ServiceDataInfo(
+                service_type=ServiceType.STEAM,
+                name="Steam",
+                path=str(child),
+                size_mb=200.0,
+                size_gb=0.195,
+                description="child mount",
+                can_cleanup=True,
+                cleanup_command="rm -rf",
+                preview_command="",
+                safe_to_cleanup=True,
+                risk_level="safe",
+            ),
+        ])
+
+        assert [e.size_mb for e in entries] == [900.0, 200.0]
+
+    def test_scan_all_services_deduplicates_cross_service_symlink_alias(self, tmp_path, monkeypatch):
+        target = tmp_path / "pip-cache"
+        target.mkdir()
+        alias = tmp_path / "go-pkg"
+        alias.symlink_to(target)
+
+        monkeypatch.setattr(
+            ServiceDataScanner,
+            "SERVICE_PATHS",
+            {ServiceType.PIP: [str(target)], ServiceType.GO: [str(alias)]},
+        )
+        scanner = ServiceDataScanner(threshold_mb=50)
+        monkeypatch.setattr(scanner, "_get_path_size_mb", lambda p: 300.0)
+        monkeypatch.setattr(scanner._details_provider, "get_details", lambda *args: {})
+        monkeypatch.setattr(
+            "fixos.diagnostics.cache_discovery.discover_additional_caches",
+            lambda *args, **kwargs: [],
+        )
+
+        results = scanner.scan_all_services()
+
+        assert len(results) == 1
+        assert results[0].size_mb == 300.0
