@@ -21,11 +21,13 @@
 
 # Service measured paths vs cleanup scope and overlapping roots audit
 
-## Scope and Evidence
+<!-- docs:section summary -->
+## Scope and Result
 
-Read-only audit across `fixos/diagnostics/service_scanner.py`, `fixos/diagnostics/service_cleanup.py`, `fixos/diagnostics/cache_discovery.py`, and `fixos/diagnostics/native_scan.py` at revision `1c1b240289e4ca21d3588eda766e51d64f045405` (`semcod/fixos#248`, `PLF-21841`), coordinated with `ticket-179` (`PR #254`) and separated from active `CARGO` and `/tmp` cleanup work. Zero host files or caches were deleted during audit or verification.
+Read-only audit of `fixos/diagnostics/service_scanner.py`, `fixos/diagnostics/service_cleanup.py`, `fixos/diagnostics/cache_discovery.py`, and `fixos/diagnostics/native_scan.py` at `1c1b240289e4ca21d3588eda766e51d64f045405` (`semcod/fixos#248`, `PLF-21841`), coordinated with `ticket-179` (`PR #254`) and separated from active `CARGO` and `/tmp` cleanup work. Zero host files or caches were deleted during audit or verification.
 
-## Measured vs Cleanup Scope Mapping
+<!-- docs:section details -->
+## Measured vs Cleanup Scope and Overlap Semantics
 
 | Service / Helper | Measured Root(s) | Cleanup Target / Behavior | Reproduced Discrepancy & Fix (`PR #258`) |
 | --- | --- | --- | --- |
@@ -41,14 +43,14 @@ Read-only audit across `fixos/diagnostics/service_scanner.py`, `fixos/diagnostic
 | `GENERIC_CACHE` / `ELECTRON` | Additional dirs via `discover_additional_caches` | Non-symlink strict child of `~/.cache`/`~/.config` | Bare `~/.cache` / `~/.config` roots previously passed -> require strict descendant, never root itself |
 | `UNKNOWN` | Not scanned | None | Now explicitly fails closed (`""`) in `get_cleanup_command` |
 
-## Symlink, Mount, and Overlap Semantics
+- **Symlinks & mounts**: `measure_python` uses `lstat()`, skips symlinks, deduplicates hardlinks per tree via `(st_dev, st_ino)`, and stops at `st_dev` mount boundaries. `ServiceDataScanner` canonicalizes via `realpath()` in `scan_service`, excludes nested same-tier descendants in `_merge_service_entries`, and deducts nested children in `_merge_by_risk` / `_deduplicate_cross_service_overlaps` only when `_same_filesystem(parent, child)` holds. `_collect_covered_paths` + `path_is_covered` cover both measured and pattern-expanded roots. `ServiceCleaner` fails closed (`""`) on symlinks, bare roots, Brave profiles, unanchored paths, and `ServiceType.UNKNOWN`.
 
-- **Per-tree measurement (`measure_python`)**: uses `lstat()`, never follows symlinks, deduplicates hardlinks per tree via `(st_dev, st_ino)`, and stops at `st_dev` mount boundaries.
-- **Same-service & cross-service deduplication (`ServiceDataScanner`)**: `scan_service` canonicalizes with `realpath()` so symlink aliases inside a service are measured once; `_merge_service_entries` excludes same-tier nested descendants; `_merge_by_risk` and `_deduplicate_cross_service_overlaps` run `_deduct_nested_child_sizes` only when `_same_filesystem(parent, child)` holds (`os.stat().st_dev` equal), avoiding double-counting without subtracting separate mounted volumes.
-- **Discovery boundary (`_collect_covered_paths` + `path_is_covered`)**: covers both scanned results and glob-expanded `SERVICE_PATHS` patterns via `realpath` ancestor/descendant checks.
-- **Fail-closed cleanup validation (`ServiceCleaner`)**: rejects empty/whitespace strings, symlinks (`_is_symlink_path`), unanchored roots, Brave profiles, and `ServiceType.UNKNOWN` with `""`.
+<!-- docs:section validation -->
+## Verification
 
-## Verification and Closure
+- Code fixes and 9 regression tests landed in [`semcod/fixos#258`](https://github.com/semcod/fixos/pull/258) (`ticket-192`, `1c1b2402`, `1438 passed`, `79` targeted tests passed, `ruff check` clean).
 
-- Code fixes and 9 regression tests landed and merged in [`semcod/fixos#258`](https://github.com/semcod/fixos/pull/258) (`ticket-192`, `1c1b2402`, `1438 passed`, `79` targeted tests passed, `ruff check` clean).
-- Active `CARGO` and `/tmp` cleanup paths were preserved unchanged.
+<!-- docs:section risks -->
+## Compatibility, Cargo Separation, and Next Step
+
+- Active `CARGO` and `/tmp` cleanup logic remains intentionally untouched; closing `#248` requires no rollback of protected paths (`VBOX`, `extensions`, user profiles), and any future `SERVICE_PATHS` addition must preserve root-anchored non-symlink validation.

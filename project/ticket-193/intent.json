@@ -64,7 +64,7 @@
       {
         "criterion": "AC-01",
         "commands": [
-          "python3 /home/tom/github/wellmanifest/docs/docs/standard/check.py --root \"$PWD\" --standard-revision 19efafbeb18923cfd51cc69bd519330488500137 --base 1c1b240289e4ca21d3588eda766e51d64f045405 --deliverable docs/ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md"
+          "python3 <wellmanifest/docs>/docs/standard/check.py --root . --standard-revision 19efafbeb18923cfd51cc69bd519330488500137 --base 1c1b240289e4ca21d3588eda766e51d64f045405 --deliverable docs/ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md"
         ],
         "evidence": "wellmanifest/docs placement and compact v2 checks pass with 0 findings."
       },
