@@ -431,3 +431,62 @@ def cleanup_docker_builder(*, dry_run: bool, yes: bool) -> None:
         click.echo("Docker build cache: pominięto (daemon odmówił wykonania).")
     else:
         click.echo(result.stdout.strip() or "Docker build cache: zakończono.")
+
+
+def collect_unresolved_pressure_triage(
+    root: Path | None = None,
+    *,
+    max_seconds: float = 2.5,
+    max_entries: int = 15_000,
+    limit: int = 8,
+) -> dict:
+    """Run a bounded read-only triage snapshot when disk pressure persists after cleanup."""
+    from fixos.diagnostics.large_files import analyze_large_files
+    from fixos.diagnostics.process_states import summarize_process_states
+
+    target = root or Path.home()
+    scan_info: dict = {}
+    process_probe: dict = {}
+    top_groups: list[dict] = []
+    try:
+        report = analyze_large_files(
+            [target],
+            max_seconds=max_seconds,
+            max_entries=max_entries,
+            limit=limit,
+        )
+        scan_info = report.get("scan") or {}
+        process_probe = report.get("process_probe") or {}
+        for group in (report.get("groups") or [])[:5]:
+            top_groups.append(
+                {
+                    "decision": group.get("decision"),
+                    "kind": group.get("kind"),
+                    "location": group.get("location"),
+                    "files": group.get("files"),
+                    "allocated_bytes": group.get("allocated_bytes"),
+                    "reclaim_upper_bound_bytes": group.get("reclaim_upper_bound_bytes"),
+                }
+            )
+    except (OSError, ValueError, AttributeError):
+        pass
+
+    try:
+        proc_states = summarize_process_states()
+    except OSError:
+        proc_states = {}
+
+    return {
+        "root": str(target),
+        "scan_backend": scan_info.get("backend", "unavailable"),
+        "scan_status": scan_info.get("status", "unavailable"),
+        "entries_scanned": int(scan_info.get("entries_scanned", 0)),
+        "unique_large_files": int(scan_info.get("unique_large_files", 0)),
+        "open_deleted_files": int(process_probe.get("open_deleted_files", 0)),
+        "open_deleted_allocated_bytes": int(
+            process_probe.get("open_deleted_allocated_bytes", 0)
+        ),
+        "top_groups": top_groups,
+        "uninterruptible_d_count": int(proc_states.get("uninterruptible_d_count", 0)),
+        "zombie_count": int(proc_states.get("zombie_count", 0)),
+    }
