@@ -252,19 +252,22 @@ def emit_cleanup_summary(
     steps: list[str],
     dry_run: bool = False,
     errors: list[str] | None = None,
+    metadata: dict[str, Any] | None = None,
     state_dir: str | Path | None = None,
 ) -> bool:
     """Emit a structured URTLog event summarizing a fixOS cleanup run."""
+    details_payload = {
+        **(metadata or {}),
+        "mode": mode,
+        "reclaimed_bytes": int(reclaimed_bytes),
+        "steps": list(steps),
+        "dry_run": bool(dry_run),
+        "errors": list(errors or []),
+    }
     return emit_urtlog_record(
         action="fixos.cleanup_summary",
         uri="proc://semcod/fixos/cleanup/v1",
         status="failed" if errors else "succeeded",
-        details={
-            "mode": mode,
-            "reclaimed_bytes": int(reclaimed_bytes),
-            "steps": list(steps),
-            "dry_run": bool(dry_run),
-            "errors": list(errors or []),
-        },
+        details=details_payload,
         state_dir=state_dir,
     )

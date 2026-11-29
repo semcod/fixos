@@ -9,7 +9,7 @@ from typing import Any
 
 import click
 
-from fixos.agent.autonomous import run_autonomous_session
+from fixos.agent.autonomous import AgentReport, run_autonomous_session
 from fixos.agent.hitl import run_hitl_session
 from fixos.cli.output_formatter import OutputFormatter
 from fixos.cli.shared import BANNER, add_common_options, add_shared_options
@@ -448,6 +448,13 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
     help="Skanuj i czyść także dane usług (Docker/Ollama/npm/cargo)",
 )
 @click.option(
+    "--triage-on-pressure/--no-triage-on-pressure",
+    "triage_on_pressure",
+    default=False,
+    show_default=True,
+    help="Wykonaj ograniczoną diagnostykę przyczyn (duże pliki, usunięte otwarte deskryptory, stany D/Z), gdy po czyszczeniu utrzymuje się presja dyskowa",
+)
+@click.option(
     "--close-idle-apps/--no-close-idle-apps",
     "close_idle_apps",
     default=False,
@@ -502,6 +509,7 @@ def auto_cmd(
     free_gb,
     clean_journal,
     clean_services,
+    triage_on_pressure,
     close_idle_apps,
     retention,
     modules,
@@ -537,8 +545,10 @@ def auto_cmd(
     from fixos.cli._auto_cleanup import (
         cleanup_additional_caches,
         cleanup_docker_builder,
+        collect_unresolved_pressure_triage,
         preview_disk_candidates,
     )
+    from fixos.diagnostics.urtlog_emit import emit_cleanup_summary
     from fixos.cli._cleanup_space import (
         _cleanup_build_caches,
         _cleanup_jetbrains,
@@ -919,16 +929,19 @@ def auto_cmd(
 
         diagnostics_data.update(get_full_diagnostics(modules.split(",")))
 
-    with redirect_stdout(sys.stderr) if json_output else nullcontext():
-        report = run_autonomous_session(
-            diagnostics=diagnostics_data,
-            config=cfg,
-            show_data=False,
-            max_fixes=max_fixes,
-            auto_confirm=yes,
-            use_llm=use_llm,
-            dry_run=dry_run,
-        )
+    if max_fixes <= 0:
+        report = AgentReport()
+    else:
+        with redirect_stdout(sys.stderr) if json_output else nullcontext():
+            report = run_autonomous_session(
+                diagnostics=diagnostics_data,
+                config=cfg,
+                show_data=False,
+                max_fixes=max_fixes,
+                auto_confirm=yes,
+                use_llm=use_llm,
+                dry_run=dry_run,
+            )
 
     after_usage = shutil.disk_usage("/")
     after_free_bytes = after_usage.free
@@ -947,6 +960,22 @@ def auto_cmd(
         not goal_reached
         and (after_usage.total - after_free_bytes) / after_usage.total >= 0.95
         if after_usage.total else False
+    )
+    unresolved_pressure_triage: dict[str, Any] | None = None
+    if disc and triage_on_pressure and (not dry_run) and disk_pressure_remaining:
+        unresolved_pressure_triage = collect_unresolved_pressure_triage()
+    urtlog_emitted = emit_cleanup_summary(
+        mode="llm" if use_llm else "heuristic_no_llm",
+        reclaimed_bytes=freed_bytes,
+        steps=steps_executed,
+        dry_run=dry_run,
+        errors=["disk_pressure_remaining"] if (not dry_run and disk_pressure_remaining) else [],
+        metadata={
+            "goal_reached": goal_reached,
+            "disk_pressure_remaining": disk_pressure_remaining,
+            "disk_free_after_bytes": after_free_bytes,
+            "fixes_applied": len(report.fixes_applied),
+        },
     )
     ram_available_delta_bytes = (
         0
@@ -1004,6 +1033,8 @@ def auto_cmd(
         "memory_candidates": memory_scan.get("candidates", []),
         "memory_closed_apps": memory_close_result.get("closed", []),
         "memory_close_failed": memory_close_result.get("failed", []),
+        "unresolved_pressure_triage": unresolved_pressure_triage,
+        "urtlog_emitted": urtlog_emitted,
     }
 
     if output:
@@ -1047,6 +1078,19 @@ def auto_cmd(
             "Sprawdź największe kategorie: fixos scan --disc",
             fg="yellow",
         ))
+        if unresolved_pressure_triage:
+            open_deleted = unresolved_pressure_triage.get("open_deleted_files", 0)
+            if open_deleted:
+                open_bytes = unresolved_pressure_triage.get("open_deleted_allocated_bytes", 0)
+                click.echo(
+                    f"  Otwarte usunięte pliki: {open_deleted} ({_format_bytes(open_bytes)})"
+                )
+            top_groups = unresolved_pressure_triage.get("top_groups") or []
+            if top_groups:
+                lead = top_groups[0]
+                click.echo(
+                    f"  Główna grupa: {lead.get('decision')} | {lead.get('kind')} | {lead.get('location')}"
+                )
     click.echo(
         click.style(
             f"  Odzyskane miejsce: {_format_bytes(freed_bytes)}",

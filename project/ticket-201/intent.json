@@ -1,0 +1,92 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-201",
+  "summary": "Harden autonomous session fallback, pressure triage, and URTLog telemetry",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-201/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/agent/autonomous_session.py",
+    "fixos/cli/_auto_cleanup.py",
+    "fixos/cli/fix_cmd.py",
+    "fixos/diagnostics/urtlog_emit.py",
+    "tests/unit/test_autonomous_resilience.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "3ab98dcb3852e5bb1f867e228797828ddf4658b4",
+    "targetBranch": "main",
+    "outcome": "Harden fixos autonomous execution so transient LLM failures and parse errors degrade cleanly to offline heuristics, unresolved disk pressure produces bounded read-only triage, --max-fixes 0 skips LLM loops, and fixos auto emits canonical URTLog cleanup summaries.",
+    "nonGoals": [
+      "Removing user data directories or mutating external services",
+      "Modifying host_anomalies.py or its tests (reserved by ticket-161)"
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 35,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add bounded heuristic fallback on transient LLM errors/parse loops in AutonomousSession, bounded collect_unresolved_pressure_triage in _auto_cleanup.py, metadata support on emit_cleanup_summary in urtlog_emit.py, and wire triage + URTLog telemetry into fix_cmd.py.",
+      "components": [
+        {
+          "name": "autonomous-agent",
+          "paths": [
+            "fixos/agent/autonomous_session.py"
+          ]
+        },
+        {
+          "name": "auto-cli-and-telemetry",
+          "paths": [
+            "fixos/cli/_auto_cleanup.py",
+            "fixos/cli/fix_cmd.py",
+            "fixos/diagnostics/urtlog_emit.py",
+            "tests/unit/test_autonomous_resilience.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the PR cleanly; all new JSON fields are additive and --no-triage-on-pressure disables pressure triage."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "wellman run --root . --allow-primary-venv -- python -m pytest -q -p no:cacheprovider tests/unit/test_autonomous_resilience.py tests/unit/test_llm_auth_stop.py tests/unit/test_auto_no_llm.py tests/unit/test_autonomous_reporting.py tests/unit/test_auto_cleanup.py"
+        ],
+        "evidence": "All targeted autonomous resilience, auth-stop, reporting, and cleanup tests pass."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Governance check and Ruff E4/E7/E9/F pass with 0 errors."
+      }
+    ]
+  }
+}

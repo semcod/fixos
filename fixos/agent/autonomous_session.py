@@ -128,6 +128,7 @@ class AutonomousSession:
     """Self-directed autonomous diagnostic and repair session."""
 
     MAX_SEARCHES = 3
+    MAX_CONSECUTIVE_PARSE_FAILURES = 2
 
     def __init__(
         self,
@@ -147,6 +148,8 @@ class AutonomousSession:
         self.use_llm = use_llm
         self.dry_run = dry_run
         self._heuristic_queue: list[dict[str, Any]] | None = None
+        self._heuristic_fallback = False
+        self._consecutive_parse_failures = 0
         if self.use_llm is False:
             self.llm = None
         else:
@@ -165,6 +168,8 @@ class AutonomousSession:
 
     def _is_llm_active(self) -> bool:
         """Return True if LLM calls should be used, False for LLM-free heuristic mode."""
+        if getattr(self, "_heuristic_fallback", False):
+            return False
         if getattr(self, "use_llm", None) is False:
             return False
         if getattr(self, "use_llm", None) is True:
@@ -625,15 +630,35 @@ class AutonomousSession:
         reply = self._query_llm()
         if reply is None:
             # Retrying a rejected key only repeats the failure.
-            return not getattr(
-                self, "llm_auth_failed", False
-            ) and self._handle_llm_error()
+            if getattr(self, "llm_auth_failed", False):
+                return False
+            if self._handle_llm_error():
+                return True
+            if isinstance(getattr(self, "diagnostics", None), dict):
+                self._heuristic_fallback = True
+                self._heuristic_queue = getattr(self, "_heuristic_queue", None)
+                print(
+                    "  ↪️  LLM niedostępny — przełączam na deterministyczne naprawy lokalne (bez LLM)."
+                )
+                return self._process_heuristic_turn()
+            return False
 
         self.messages.append({"role": "assistant", "content": reply})
 
         # Parse action
         action_data = self._parse_action(reply)
         if not action_data:
+            failures = getattr(self, "_consecutive_parse_failures", 0) + 1
+            self._consecutive_parse_failures = failures
+            if failures >= self.MAX_CONSECUTIVE_PARSE_FAILURES and isinstance(
+                getattr(self, "diagnostics", None), dict
+            ):
+                self._heuristic_fallback = True
+                self._heuristic_queue = getattr(self, "_heuristic_queue", None)
+                print(
+                    "  ↪️  Powtarzający się błąd formatu JSON z LLM — przełączam na naprawy deterministyczne."
+                )
+                return self._process_heuristic_turn()
             print("  ⚠️  Nieprawidłowy format JSON, kontynuuję...")
             self.messages.append(
                 {
@@ -642,6 +667,8 @@ class AutonomousSession:
                 }
             )
             return True
+
+        self._consecutive_parse_failures = 0
 
         action = action_data.get("action", "SKIP")
         analysis = action_data.get("analysis", "")
