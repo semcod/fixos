@@ -548,7 +548,6 @@ def auto_cmd(
         collect_unresolved_pressure_triage,
         preview_disk_candidates,
     )
-    from fixos.diagnostics.urtlog_emit import emit_cleanup_summary
     from fixos.cli._cleanup_space import (
         _cleanup_build_caches,
         _cleanup_jetbrains,
@@ -567,6 +566,7 @@ def auto_cmd(
         has_critical_memory_pressure,
     )
     from fixos.diagnostics.quick_snapshot import collect_quick_snapshot
+    from fixos.diagnostics.urtlog_emit import emit_cleanup_summary
 
     if not no_banner and not json_output:
         click.echo(click.style(BANNER, fg="cyan"))
