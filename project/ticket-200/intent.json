@@ -24,7 +24,7 @@
   "integrationTicket": null,
   "delivery": {
     "targetBranch": "main",
-    "acceptedBaseSha": "08e9abd81aae0e0e21953f5a7cfbac008f278087",
+    "acceptedBaseSha": "45b7f801ee51e6f40d6a70d996a61f2747973011",
     "outcome": "Persist fixOS diagnostic URTLog events through UrtLogStore when urtlog is importable, map status='blocked' to canonical status='canceled', and spool zero-dependency fallbacks to fixos-events.jsonl so events.jsonl is never corrupted.",
     "complexity": "S",
     "estimatedMinutes": 20,
