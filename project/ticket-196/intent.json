@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-196",
+  "summary": "Bump fixos version to 2.8.0",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-196/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "VERSION",
+    "pyproject.toml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "f1cbc10c7d030f584734e471d1bd632de99390fb",
+    "targetBranch": "main",
+    "outcome": "Bump fixos version from 2.7.4 to 2.8.0 in VERSION and pyproject.toml for the release that adds process-state reporting, disk candidate preview and cache-in-use protection.",
+    "nonGoals": [
+      "Change runtime behavior",
+      "Add runtime dependencies"
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 5,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Bump package version metadata to 2.8.0 in VERSION and pyproject.toml; fixos.__version__ and setup.py read VERSION.",
+      "components": [
+        {
+          "name": "release-metadata",
+          "paths": [
+            "VERSION",
+            "pyproject.toml"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit on ticket/196-bump-fixos-version-to-2-8-0."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh --base origin/main",
+          "wellman run --root $PWD --allow-primary-venv -- python -m pytest -q tests/unit/test_version_parity.py"
+        ],
+        "evidence": "Version carriers agree on 2.8.0; governance gate and parity test pass."
+      }
+    ]
+  }
+}
