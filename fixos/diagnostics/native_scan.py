@@ -404,3 +404,216 @@ def discover_native(
         return sorted(set(roots))
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
+
+
+_LARGE_FILES_COUNTER_FIELDS = (
+    "entries_scanned",
+    "large_paths",
+    "unique_large_files",
+    "hardlink_paths_deduplicated",
+    "symlinks_skipped",
+    "mounts_skipped",
+    "pseudo_filesystems_skipped",
+    "errors",
+)
+_LARGE_FILE_ITEM_INT_FIELDS = (
+    "logical_bytes",
+    "allocated_bytes",
+    "device",
+    "inode",
+    "nlink",
+    "uid",
+    "mtime_ns",
+)
+
+
+def probe_native_capabilities(
+    executable: Path | None = None, *, timeout: float = 5.0
+) -> dict | None:
+    """Query fixos-native capabilities JSON, returning None when unsupported or invalid."""
+    if not _valid_timeout(timeout):
+        return None
+    exe = executable or find_native_binary()
+    if not exe or not exe.is_absolute():
+        return None
+    try:
+        result = subprocess.run(
+            [str(exe), "capabilities"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=True,
+        )
+        data = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not isinstance(data, dict) or data.get("protocol") != PROTOCOL:
+        return None
+    version = data.get("version")
+    commands = data.get("commands")
+    if (
+        not isinstance(version, str)
+        or not version
+        or not isinstance(commands, list)
+        or not all(isinstance(item, str) and bool(item) for item in commands)
+    ):
+        return None
+    return {
+        "protocol": PROTOCOL,
+        "version": version,
+        "commands": list(commands),
+        "binary": str(exe),
+    }
+
+
+def _validate_large_file_item(
+    item: object, roots: list[Path], min_bytes: int
+) -> dict | None:
+    """Validate one fixos-native large-files record against scope and type bounds."""
+    if not isinstance(item, dict) or type(item.get("non_utf8")) is not bool:
+        return None
+    if item["non_utf8"]:
+        return None
+    path = item.get("path")
+    if not isinstance(path, str) or not path:
+        return None
+    resolved = Path(path)
+    if not resolved.is_absolute() or not any(resolved.is_relative_to(r) for r in roots):
+        return None
+    if not all(_is_non_negative_int(item.get(k)) for k in _LARGE_FILE_ITEM_INT_FIELDS):
+        return None
+    if item["logical_bytes"] <= min_bytes or item["nlink"] < 1:
+        return None
+    observed_paths = item.get("observed_paths")
+    if (
+        not isinstance(observed_paths, list)
+        or not observed_paths
+        or not all(
+            isinstance(op, str)
+            and bool(op)
+            and Path(op).is_absolute()
+            and any(Path(op).is_relative_to(r) for r in roots)
+            for op in observed_paths
+        )
+    ):
+        return None
+    return {
+        "path": path,
+        "non_utf8": False,
+        **{k: item[k] for k in _LARGE_FILE_ITEM_INT_FIELDS},
+        "observed_paths": list(observed_paths),
+    }
+
+
+def _validate_large_files_payload(
+    data: object, roots: list[Path], *, min_bytes: int, limit: int
+) -> dict | None:
+    """Validate top-level fixos-native large-files response and return normalized copy."""
+    if not isinstance(data, dict) or data.get("protocol") != PROTOCOL:
+        return None
+    version = data.get("version")
+    status = data.get("status")
+    complete = data.get("complete")
+    budget_exhausted = data.get("budget_exhausted")
+    if (
+        not isinstance(version, str)
+        or not version
+        or status not in {"complete", "partial"}
+        or type(complete) is not bool
+        or type(budget_exhausted) is not bool
+    ):
+        return None
+    if not all(_is_non_negative_int(data.get(k)) for k in _LARGE_FILES_COUNTER_FIELDS):
+        return None
+    expected_complete = (not budget_exhausted) and data["errors"] == 0
+    if complete is not expected_complete or status != (
+        "complete" if expected_complete else "partial"
+    ):
+        return None
+    raw_error_samples = data.get("error_samples")
+    if not isinstance(raw_error_samples, list):
+        return None
+    error_samples = []
+    for sample in raw_error_samples:
+        if (
+            not isinstance(sample, dict)
+            or not isinstance(sample.get("path"), str)
+            or type(sample.get("errno")) is not int
+        ):
+            return None
+        error_samples.append({"path": sample["path"], "errno": sample["errno"]})
+    raw_files = data.get("files")
+    if not isinstance(raw_files, list) or len(raw_files) > limit:
+        return None
+    files = []
+    for item in raw_files:
+        validated = _validate_large_file_item(item, roots, min_bytes)
+        if validated is None:
+            return None
+        files.append(validated)
+    return {
+        "protocol": PROTOCOL,
+        "version": version,
+        "status": status,
+        "complete": complete,
+        "budget_exhausted": budget_exhausted,
+        **{k: data[k] for k in _LARGE_FILES_COUNTER_FIELDS},
+        "error_samples": error_samples,
+        "files": files,
+    }
+
+
+def scan_large_files_native(
+    roots: list[Path],
+    *,
+    min_bytes: int,
+    limit: int,
+    max_entries: int,
+    max_seconds: float,
+) -> dict | None:
+    """Run bounded fixos-native large-files inventory, returning None on incompatibility or failure."""
+    if (
+        not roots
+        or not all(
+            isinstance(r, Path) and r.is_absolute() and not r.is_symlink() and r.is_dir()
+            for r in roots
+        )
+        or not _is_non_negative_int(min_bytes)
+        or not (_is_non_negative_int(limit) and limit >= 1)
+        or not (_is_non_negative_int(max_entries) and max_entries >= 1)
+        or not _valid_timeout(max_seconds)
+    ):
+        return None
+    executable = find_native_binary()
+    if not executable or not executable.is_absolute():
+        return None
+    caps = probe_native_capabilities(
+        executable, timeout=min(5.0, max(1.0, max_seconds))
+    )
+    if caps is None or "large-files" not in caps["commands"]:
+        return None
+    timeout_ms = max(1, int(max_seconds * 1000))
+    proc_timeout = max(1.0, max_seconds + 2.0)
+    try:
+        result = subprocess.run(
+            [
+                str(executable),
+                "large-files",
+                str(min_bytes),
+                str(limit),
+                str(max_entries),
+                str(timeout_ms),
+                *(str(r) for r in roots),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=proc_timeout,
+            check=True,
+        )
+        data = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return _validate_large_files_payload(
+        data, roots, min_bytes=min_bytes, limit=limit
+    )
+

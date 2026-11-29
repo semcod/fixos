@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import heapq
 import math
 import os
@@ -13,10 +14,12 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+from fixos.diagnostics.native_scan import scan_large_files_native
 from fixos.diagnostics.storage_rules import RULESET_VERSION, decide_file, file_kind
 
 DEFAULT_MIN_BYTES = 500_000_000
 _PSEUDO = {Path("/proc"), Path("/sys"), Path("/dev"), Path("/run")}
+_ORIGINAL_SCANDIR = os.scandir
 
 
 def _unescape_proc(value: str) -> str:
@@ -125,6 +128,7 @@ def _inventory(
 ) -> dict:
     heap, unique_large, directories = [], {}, set()
     stats = {
+        "backend": "python",
         "entries_scanned": 0,
         "large_paths": 0,
         "unique_large_files": 0,
@@ -215,6 +219,63 @@ def _record_error(stats: dict, path: Path, error: OSError) -> None:
         stats["error_samples"].append({"path": str(path), "errno": error.errno})
 
 
+def _inventory_from_native(
+    roots: list[Path], min_bytes: int, limit: int, deadline: float, max_entries: int
+) -> dict | None:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0.02:
+        return None
+    native_data = scan_large_files_native(
+        roots,
+        min_bytes=min_bytes,
+        limit=limit,
+        max_entries=max_entries,
+        max_seconds=remaining,
+    )
+    if native_data is None:
+        return None
+    stats = {
+        "backend": "fixos-native",
+        "native_version": native_data["version"],
+        "entries_scanned": native_data["entries_scanned"],
+        "large_paths": native_data["large_paths"],
+        "unique_large_files": native_data["unique_large_files"],
+        "hardlink_paths_deduplicated": native_data["hardlink_paths_deduplicated"],
+        "symlinks_skipped": native_data["symlinks_skipped"],
+        "mounts_skipped": native_data["mounts_skipped"],
+        "pseudo_filesystems_skipped": native_data["pseudo_filesystems_skipped"],
+        "errors": native_data["errors"],
+        "error_samples": list(native_data["error_samples"]),
+        "budget_exhausted": native_data["budget_exhausted"],
+    }
+    selected = []
+    aliases = {}
+    for entry in native_data["files"]:
+        path = Path(entry["path"])
+        try:
+            info = os.lstat(path)
+        except OSError as error:
+            _record_error(stats, path, error)
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            _record_error(stats, path, OSError(errno.EINVAL, "not regular file"))
+            continue
+        identity = (info.st_dev, info.st_ino)
+        if (
+            (entry["device"] > 0 and identity != (entry["device"], entry["inode"]))
+            or info.st_size <= min_bytes
+            or identity in aliases
+        ):
+            return None
+        aliases[identity] = list(entry["observed_paths"])
+        selected.append((info.st_size, entry["path"], info))
+    selected.sort(key=lambda row: (-row[0], row[1]))
+    stats["status"] = (
+        "partial" if stats["budget_exhausted"] or stats["errors"] else "complete"
+    )
+    return dict(files=selected, aliases=aliases, **stats)
+
+
 def _repository(path: Path, cache: dict) -> str | None:
     for parent in path.parents:
         if parent in cache:
@@ -267,6 +328,7 @@ def analyze_large_files(
     limit: int = 50,
     max_seconds: float = 30,
     max_entries: int = 200_000,
+    native: bool | None = None,
 ) -> dict:
     """Find largest files in the observed scope, never claim unseen paths were scanned."""
     if (
@@ -284,7 +346,12 @@ def analyze_large_files(
     swap = _swap_evidence()
     # A large tree must not consume the entire budget before active-use checks.
     scan_deadline = deadline - min(2, max_seconds * 0.2)
-    inventory = _inventory(roots, min_bytes, limit, scan_deadline, max_entries)
+    use_native = (os.scandir is _ORIGINAL_SCANDIR) if native is None else bool(native)
+    inventory = (
+        _inventory_from_native(roots, min_bytes, limit, scan_deadline, max_entries)
+        if use_native
+        else None
+    ) or _inventory(roots, min_bytes, limit, scan_deadline, max_entries)
     selected = inventory.pop("files")
     aliases = inventory.pop("aliases")
     identities = {(info.st_dev, info.st_ino) for _, _, info in selected}

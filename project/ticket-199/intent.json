@@ -1,0 +1,83 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-199",
+  "summary": "Integrate bounded Rust large-file scanner with safe fallback",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-199/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/large_files.py",
+    "fixos/diagnostics/native_scan.py",
+    "tests/unit/test_native_large_files.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "08e9abd81aae0e0e21953f5a7cfbac008f278087",
+    "targetBranch": "main",
+    "outcome": "Accelerate fixos large-file inventory with bounded read-only fixos-native large-files (fixos-scan/v1) while preserving zero deletion authority, process/swap/header triage, and automatic Python fallback for semcod/fixos#245.",
+    "nonGoals": [
+      "Deleting any files or adding automatic deletion paths",
+      "Modifying storage_rules.py or host_anomalies.py (reserved by ticket-161)"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add probe_native_capabilities and scan_large_files_native in fixos/diagnostics/native_scan.py and wire _inventory_from_native with os.lstat verification and Python _inventory fallback into fixos/diagnostics/large_files.py.",
+      "components": [
+        {
+          "name": "diagnostics-large-files",
+          "paths": [
+            "fixos/diagnostics/native_scan.py",
+            "fixos/diagnostics/large_files.py",
+            "tests/unit/test_native_large_files.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Set FIXOS_NATIVE=off or revert this PR to use the pure Python _inventory backend."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "wellman run --root . --allow-primary-venv -- python -m pytest -q -p no:cacheprovider tests/unit/test_native_large_files.py tests/unit/test_large_file_triage.py tests/unit/test_native_scan.py"
+        ],
+        "evidence": "All unit tests pass without skips covering capability probing, fallback matrix, partial reporting, CLI output, and backend parity."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Governance check passes with 0 errors."
+      }
+    ]
+  }
+}
