@@ -1,0 +1,85 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-204",
+  "summary": "Publish native scanner 0.2.0 canary and rollback report and update autonomy docs",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-204/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md",
+    "docs/ANALYSIS/NATIVE_SCANNER_CANARY_ROLLOUT.md",
+    "docs/README.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "d9293232b1c086ff846f1b121c3384213ec9251f",
+    "outcome": "Publish compact wellmanifest/docs v2 analysis docs/ANALYSIS/NATIVE_SCANNER_CANARY_ROLLOUT.md recording fixos-native 0.2.0 provenance, gradual canary parity, and rollback drills to close semcod/fixos#250, refresh docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md, docs/README.md, standard-adoption.json, and TODO.md.",
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Modifying Python or Rust runtime modules.",
+      "Auto-deleting rescue backup directories tracked under #247.",
+      "Modifying foreign worktree or lease state for #206."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Publish docs/ANALYSIS/NATIVE_SCANNER_CANARY_ROLLOUT.md (wellmanifest.docs/document/v2), bump docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md to version 2, index in docs/README.md with refreshed S0 digest, and remove closed #245/#250 bullet from TODO.md.",
+      "components": [
+        {
+          "name": "docs-analysis",
+          "paths": [
+            "docs/ANALYSIS/NATIVE_SCANNER_CANARY_ROLLOUT.md",
+            "docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md",
+            "docs/README.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit adding docs/ANALYSIS/NATIVE_SCANNER_CANARY_ROLLOUT.md and updating docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md and docs/README.md."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_standard_adoption_projection.py tests/unit/test_version_parity.py"
+        ],
+        "evidence": "Standard adoption S0 digest and version parity tests pass cleanly."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "wellmanifest/docs check.py --root . --standard-revision 19efafbeb18923cfd51cc69bd519330488500137 --base d9293232b1c086ff846f1b121c3384213ec9251f --deliverable docs/ANALYSIS/NATIVE_SCANNER_CANARY_ROLLOUT.md",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "wellmanifest/docs compact v2 deliverable check and repository governance gate pass with 0 findings."
+      }
+    ]
+  }
+}

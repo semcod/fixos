@@ -3,18 +3,20 @@
   "schema": "wellmanifest.docs/document/v2",
   "id": "autonomy-loop-hardening",
   "kind": "analysis",
-  "version": 1,
+  "version": 2,
   "title": "Runtime fallback resilience, OneDev Ruff parity, and autonomous delivery bottlenecks",
   "status": "implemented",
   "owner": "semcod/fixos",
   "scope": "repository",
   "updated": "2026-11-30",
-  "source_revision": "aabd69e9590c4a5f5e8b30e17771aebcfa4d02f1",
+  "source_revision": "d9293232b1c086ff846f1b121c3384213ec9251f",
   "priority": "P1",
   "evidence": [
     "https://github.com/semcod/fixos/pull/267",
+    "https://github.com/semcod/fixos/pull/268",
+    "https://github.com/semcod/fixos/pull/269",
     "https://github.com/semcod/fixos/issues/250",
-    "https://github.com/subactor/onedev-agent/issues/1224"
+    "https://github.com/semcod/fixos-native/pull/2"
   ]
 }
 ---
@@ -36,11 +38,12 @@ Audit of the `fixos` autonomous loop and its CI/delivery pipeline identified fou
 - **Ticket `ticket-201` ([`semcod/fixos#267`](https://github.com/semcod/fixos/pull/267))**:
   - Degraded transient `LLMError` (with search disabled) and `>= 2` consecutive JSON parse failures (`MAX_CONSECUTIVE_PARSE_FAILURES = 2`) in `AutonomousSession` to `_process_heuristic_turn()`, preserving fail-closed stops on `LLMAuthError`.
   - Short-circuited `fixos auto --max-fixes 0` directly to `AgentReport()`, added opt-in `--triage-on-pressure` (`default=False`) invoking `collect_unresolved_pressure_triage()`, and wired `emit_cleanup_summary()` from `auto_cmd`.
-- **Ticket `ticket-202` (this deliverable)**:
+- **Ticket `ticket-202` ([`semcod/fixos#268`](https://github.com/semcod/fixos/pull/268))**:
   - Pinned `[tool.ruff] target-version = "py310"` and `[tool.ruff.lint] select = ["E4", "E7", "E9", "F", "I"]` in `pyproject.toml`, keeping local checks aligned with GitHub Actions `test (3.12)` and OneDev containers.
-- **External controllers outside `semcod/fixos`**:
-  - Host `validator-local-reconcile@.timer` uses load-shedding (`OnUnitInactiveSec=20min`, `RandomizedDelaySec=300s`) unless invoked explicitly via promoted `run-local-direct-pr.sh`.
-  - Native sibling `semcod/fixos-native#2` awaits `subactor/onedev-agent#1224` (`#1226`) for Rust test profile support, while concurrent PRs modifying `project/TICKETS.md` require serialization because GitHub Merge Engine ignores `.gitattributes` custom merge drivers.
+- **Ticket `ticket-203` & `ticket-204` ([`semcod/fixos#269`](https://github.com/semcod/fixos/pull/269), `#250`)**:
+  - Deployed `fixos-native 0.2.0` (`semcod/fixos-native#2`) with verified read-only canary parity and rollback drills (`docs/ANALYSIS/NATIVE_SCANNER_CANARY_ROLLOUT.md`), added `run_native_scanner_canary()` / `fixos storage --verify-native`, wired cooldown-bounded `WatchDaemon --auto-remediate` + `urtlog` telemetry, and exposed `YYYY/MM/DD` state-retention escalation (`--state-retention-on-pressure`).
+- **Remaining external boundaries**:
+  - Host `validator-local-reconcile@.timer` uses load-shedding (`OnUnitInactiveSec=20min`, `RandomizedDelaySec=300s`), `fixos/diagnostics/host_anomalies.py` (`#206`) remains reserved under active foreign lease `ticket-161`, and `#247` awaits explicit owner decision on rescue backups.
 
 <!-- docs:section validation -->
 ## Verification

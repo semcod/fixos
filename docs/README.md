@@ -31,6 +31,8 @@ Ta dokumentacja dotyczy narzędzia do diagnostyki i naprawy systemu fixOS.
 
 ## Standardy i diagnostyka
 
+- [Kanarek wdrożenia fixos-native 0.2.0 i test rollbacku (native-scanner-canary-rollout)](ANALYSIS/NATIVE_SCANNER_CANARY_ROLLOUT.md)
+  — dowody wdrożenia binarnego `0.2.0` z `semcod/fixos-native#2`, parytet `38 615` wpisów (`bioxfoundry`), procedury rollbacku (`FIXOS_NATIVE=off`, `.prev-0.1.0`) i zamknięcie `#250`.
 - [Wzmocnienie pętli autonomii runtime i CI (autonomy-loop-hardening)](ANALYSIS/AUTONOMY_LOOP_HARDENING.md)
   — odporny fallback heurystyczny `AutonomousSession`, opt-in triage presji dyskowej, telemetria `urtlog` (`PR #267`), parytet reguł Ruff (`py310`, `E4/E7/E9/F/I`) i granice zewnętrznych kontrolerów CI/Validator.
 - [Ograniczona inwentaryzacja /home/tom/github i kwalifikacja kandydatów](ANALYSIS/GITHUB_BOUNDED_INVENTORY_AUDIT.md)
