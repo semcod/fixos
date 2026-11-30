@@ -29,7 +29,7 @@
   "integrationTicket": null,
   "delivery": {
     "targetBranch": "main",
-    "acceptedBaseSha": "3717a35c8a376aadb0a9e1d6ceb3d12a35477d75",
+    "acceptedBaseSha": "c4bfd0d86641fbd956a1e38bae9862064dd1b7f1",
     "outcome": "Add bounded host autonomy pipeline diagnostics (fleet PR sweep staleness, failed systemd user autonomy units, shared host CPU budget pressure) to fixos.diagnostics.autonomy_health, fixos quick --autonomy, and WatchDaemon.",
     "complexity": "M",
     "estimatedMinutes": 45,

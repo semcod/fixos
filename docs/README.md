@@ -31,6 +31,8 @@ Ta dokumentacja dotyczy narzędzia do diagnostyki i naprawy systemu fixOS.
 
 ## Standardy i diagnostyka
 
+- [Audyt wąskich gardeł autonomicznego scalania PR-ów i wykonywania issues (fleet-autonomy-bottlenecks-audit)](ANALYSIS/FLEET_AUTONOMY_BOTTLENECKS_AUDIT.md)
+  — analiza przyczyn blokad PR-ów we flocie (`116` PR-ów, `9` w `semcod/*`) oraz zadań w Willmanie, `subactor-coding-agent`, Planfile (`semcod/planfile#403`) i `#206` (`subactor/coding-agent#322`).
 - [Rozstrzygnięcie kopii ratunkowej właściciela i odzyskanie miejsca (rescue-backup-disposition)](ANALYSIS/RESCUE_BACKUP_DISPOSITION.md)
   — wykonana decyzja właściciela dla `#247` (`PLF-21837`): usunięcie `49.02 GiB` z `/home/tom/github-layout-rescue-20260820`, ponowny `fixos cleanup --threshold-gb 10 --yes` (`+66.9 GB` wolnego miejsca na `/`), zachowanie `~/bck` i `~/gitive-isolated` oraz nota o `1.72 MiB` pozostałości `root:root`.
 - [Kanarek wdrożenia fixos-native 0.2.0 i test rollbacku (native-scanner-canary-rollout)](ANALYSIS/NATIVE_SCANNER_CANARY_ROLLOUT.md)
