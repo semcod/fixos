@@ -455,6 +455,13 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
     help="Wykonaj ograniczoną diagnostykę przyczyn (duże pliki, usunięte otwarte deskryptory, stany D/Z), gdy po czyszczeniu utrzymuje się presja dyskowa",
 )
 @click.option(
+    "--state-retention-on-pressure/--no-state-retention-on-pressure",
+    "state_retention_on_pressure",
+    default=False,
+    show_default=True,
+    help="Przy utrzymującej się presji dyskowej po standardowych etapach przytnij dzienne partycje stanu YYYY/MM/DD starsze niż 7 dni",
+)
+@click.option(
     "--close-idle-apps/--no-close-idle-apps",
     "close_idle_apps",
     default=False,
@@ -510,6 +517,7 @@ def auto_cmd(
     clean_journal,
     clean_services,
     triage_on_pressure,
+    state_retention_on_pressure,
     close_idle_apps,
     retention,
     modules,
@@ -828,6 +836,26 @@ def auto_cmd(
                 plan = scanner.get_cleanup_plan()
                 _execute_yes_cleanup(plan, scanner, dry_run=dry_run)
                 steps_executed.append("services")
+                refresh_free_bytes()
+
+            if state_retention_on_pressure and not clean_state_old and needs_cleanup():
+                from fixos.diagnostics.state_retention import (
+                    remove_old_partitions,
+                    scan_state_retention,
+                )
+
+                if not json_output:
+                    click.echo(
+                        click.style(
+                            "\n[+] Eskalacja przy presji: retencja partycji stanu YYYY/MM/DD (> 7 dni)...",
+                            fg="cyan",
+                            bold=True,
+                        )
+                    )
+                for store in scan_state_retention(7):
+                    if not dry_run and yes:
+                        remove_old_partitions(store)
+                steps_executed.append("state-retention-pressure")
                 refresh_free_bytes()
 
         if memory_pressure_critical or close_idle_apps:

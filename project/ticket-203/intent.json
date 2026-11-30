@@ -1,0 +1,106 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-203",
+  "summary": "Add native scanner canary validator, watch auto-remediation, and state-retention pressure escalation",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-203/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_auto_cleanup.py",
+    "fixos/cli/fix_cmd.py",
+    "fixos/cli/storage_cmd.py",
+    "fixos/cli/watch_cmd.py",
+    "fixos/diagnostics/native_scan.py",
+    "fixos/watch.py",
+    "tests/unit/test_autonomy_phase2.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "d9293232b1c086ff846f1b121c3384213ec9251f",
+    "outcome": "Deliver built-in native scanner canary/rollback validation (storage --verify-native), cooldown-gated watch auto-remediation with urtlog telemetry, and opt-in state-retention escalation under persistent disk pressure.",
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 7,
+      "maxAffectedComponents": 3,
+      "maxPublicInterfaceChanges": 2,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Modifying fixos/diagnostics/host_anomalies.py (reserved by open scope).",
+      "Removing owner backup directories automatically.",
+      "Installing host binaries or running live host rollout from unit tests."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Extend native_scan and storage_cmd with a read-only parity and rollback canary helper, add opt-in cooldown-bounded remediation and urtlog telemetry to WatchDaemon, and surface reclaimable YYYY/MM/DD partitions plus opt-in state-retention escalation in auto.",
+      "components": [
+        {
+          "name": "native-canary",
+          "paths": [
+            "fixos/diagnostics/native_scan.py",
+            "fixos/cli/storage_cmd.py"
+          ]
+        },
+        {
+          "name": "watch-daemon",
+          "paths": [
+            "fixos/watch.py",
+            "fixos/cli/watch_cmd.py"
+          ]
+        },
+        {
+          "name": "auto-pressure-escalation",
+          "paths": [
+            "fixos/cli/_auto_cleanup.py",
+            "fixos/cli/fix_cmd.py",
+            "tests/unit/test_autonomy_phase2.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "fixos storage --verify-native",
+        "fixos watch --auto-remediate --remediate-cooldown"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit touching native_scan.py, storage_cmd.py, watch.py, watch_cmd.py, _auto_cleanup.py, fix_cmd.py, and test_autonomy_phase2.py."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "ruff check --no-cache fixos/diagnostics/native_scan.py fixos/cli/storage_cmd.py fixos/watch.py fixos/cli/watch_cmd.py fixos/cli/_auto_cleanup.py fixos/cli/fix_cmd.py tests/unit/test_autonomy_phase2.py",
+          "pytest -q tests/unit/test_autonomy_phase2.py tests/unit/test_autonomous_resilience.py tests/unit/test_native_large_files.py tests/unit/test_native_scan.py tests/unit/test_storage_cmd.py tests/unit/test_state_retention.py"
+        ],
+        "evidence": "Ruff py310 E4/E7/E9/F/I rules and all targeted autonomy, native scan, storage CLI, and state retention tests pass."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Governance check passes cleanly with 0 errors and 0 warnings."
+      }
+    ]
+  }
+}

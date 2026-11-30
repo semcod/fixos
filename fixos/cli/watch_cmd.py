@@ -3,6 +3,7 @@ Watch daemon command for fixOS CLI
 """
 
 import click
+
 from fixos.plugins.base import Severity
 
 
@@ -33,7 +34,21 @@ from fixos.plugins.base import Severity
     show_default=True,
     help="Maksymalna liczba iteracji (0 = bez limitu)",
 )
-def watch(interval, modules, alert_on, max_iterations) -> None:
+@click.option(
+    "--auto-remediate/--no-auto-remediate",
+    "auto_remediate",
+    default=False,
+    show_default=True,
+    help="Uruchamiaj bezpieczne czyszczenie bez LLM przy krytycznym alercie dysku/pamięci",
+)
+@click.option(
+    "--remediate-cooldown",
+    default=1800,
+    type=click.IntRange(min=0),
+    show_default=True,
+    help="Minimalny odstęp (s) między automatycznymi naprawami w trybie watch",
+)
+def watch(interval, modules, alert_on, max_iterations, auto_remediate, remediate_cooldown) -> None:
     """
     Monitorowanie systemu w tle z powiadomieniami.
 
@@ -63,5 +78,7 @@ def watch(interval, modules, alert_on, max_iterations) -> None:
         modules=mods,
         alert_on=severity_map[alert_on],
         max_iterations=max_iterations,
+        auto_remediate=auto_remediate,
+        remediate_cooldown=remediate_cooldown,
     )
     daemon.run()
