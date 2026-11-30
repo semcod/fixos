@@ -1,0 +1,91 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-202",
+  "summary": "Align Ruff lint rules with OneDev and publish autonomy hardening analysis",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-202/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md",
+    "docs/README.md",
+    "pyproject.toml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "aabd69e9590c4a5f5e8b30e17771aebcfa4d02f1",
+    "outcome": "Align [tool.ruff] / [tool.ruff.lint] rules across local, GitHub Actions, and OneDev environments in pyproject.toml, and publish compact wellmanifest/docs v2 analysis report docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md indexed in docs/README.md.",
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Modifying Python runtime modules already delivered in PR #267 (ticket-201).",
+      "Rewriting legacy Python files outside the changed-file Ruff CI gate.",
+      "Modifying external host systemd units or foreign repository queues."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Pin target-version = 'py310' and select = ['E4', 'E7', 'E9', 'F', 'I'] in pyproject.toml while publishing docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md under wellmanifest.docs/document/v2 with refreshed S0 digest and TODO reference.",
+      "components": [
+        {
+          "name": "lint-config",
+          "paths": [
+            "pyproject.toml"
+          ]
+        },
+        {
+          "name": "docs-analysis",
+          "paths": [
+            "docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md",
+            "docs/README.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit touching pyproject.toml, docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md, and docs/README.md."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "ruff check --no-cache fixos/agent/autonomous_session.py fixos/cli/_auto_cleanup.py fixos/cli/fix_cmd.py fixos/diagnostics/urtlog_emit.py tests/unit/test_autonomous_resilience.py",
+          "pytest -q tests/unit/test_standard_adoption_projection.py tests/unit/test_version_parity.py"
+        ],
+        "evidence": "Pinned py310 E4/E7/E9/F/I rules pass cleanly on changed modules alongside adoption and version parity tests."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "wellmanifest/docs check.py --root . --standard-revision 19efafbeb18923cfd51cc69bd519330488500137 --base aabd69e9590c4a5f5e8b30e17771aebcfa4d02f1 --deliverable docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "wellmanifest/docs compact v2 deliverable check and repository governance gate pass with zero findings."
+      }
+    ]
+  }
+}

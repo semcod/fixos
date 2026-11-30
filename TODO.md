@@ -4,7 +4,7 @@ Aktualna, ręcznie zweryfikowana lista zadań projektu. Zakończone pozycje są
 przenoszone do sekcji `Unreleased` / wydań w [CHANGELOG.md](CHANGELOG.md),
 zamiast pozostawać tutaj jako rosnąca lista zaznaczonych pól.
 
-Ostatni przegląd: 2026-11-29.
+Ostatni przegląd: 2026-11-30.
 
 ## Zablokowane zewnętrznie i decyzje właściciela
 
@@ -14,7 +14,8 @@ Ostatni przegląd: 2026-11-29.
   kampanię Heyasa `eaeb1939-e028-5c09-972f-0c42d395b3ea`.
 - [ ] Natywny skaner dużych plików (`top-files`) i jego integracja w Pythonie
   (`#245` / `#250`). Stan: `BLOCKED` na zadaniach upstream `PLF-001` / `PLF-002`
-  w repozytorium `semcod/fixos-native`.
+  w repozytorium `semcod/fixos-native` (`PR #2` oczekuje na `subactor/onedev-agent#1224`);
+  utwardzenie pętli runtime i CI opisano w [AUTONOMY_LOOP_HARDENING.md](docs/ANALYSIS/AUTONOMY_LOOP_HARDENING.md) (`PR #267`).
 - [ ] Kwalifikacja i rozstrzygnięcie katalogów kopii zapasowych właściciela
   `/home/tom/github-layout-rescue-20260820` (`49.0 GiB`, aktywny proces Python
   PID 3887), `/home/tom/bck` oraz `/home/tom/gitive-isolated` (`#247` /

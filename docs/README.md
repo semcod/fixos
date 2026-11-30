@@ -31,6 +31,8 @@ Ta dokumentacja dotyczy narzędzia do diagnostyki i naprawy systemu fixOS.
 
 ## Standardy i diagnostyka
 
+- [Wzmocnienie pętli autonomii runtime i CI (autonomy-loop-hardening)](ANALYSIS/AUTONOMY_LOOP_HARDENING.md)
+  — odporny fallback heurystyczny `AutonomousSession`, opt-in triage presji dyskowej, telemetria `urtlog` (`PR #267`), parytet reguł Ruff (`py310`, `E4/E7/E9/F/I`) i granice zewnętrznych kontrolerów CI/Validator.
 - [Ograniczona inwentaryzacja /home/tom/github i kwalifikacja kandydatów](ANALYSIS/GITHUB_BOUNDED_INVENTORY_AUDIT.md)
   — pomiar wsadowy 113 katalogów, weryfikacja `fixos-native` dla 5 niepełnych drzew oraz kwalifikacja artefaktów `cammesh` i `bioxfoundry` (`#246`).
 - [Audyt zakresu pomiaru, czyszczenia i nakładania ścieżek usług](ANALYSIS/SERVICE_SCOPE_OVERLAP_AUDIT.md)
