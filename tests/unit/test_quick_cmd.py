@@ -107,3 +107,49 @@ def test_processes_are_shown_without_cpu_or_memory_alerts(monkeypatch):
 
     assert result.exit_code == 0
     assert "Najbardziej obciążające procesy teraz" in result.output
+
+
+def test_quick_autonomy_renders_pipeline_section_and_json(monkeypatch):
+    monkeypatch.setattr(
+        "fixos.diagnostics.quick_snapshot.collect_quick_snapshot",
+        lambda **kwargs: _snapshot(),
+    )
+    monkeypatch.setattr(
+        "fixos.diagnostics.autonomy_health.collect_autonomy_health",
+        lambda: {
+            "schema": "fixos.autonomy-health/v1",
+            "status": "degraded",
+            "pr_sweep": {
+                "available": True,
+                "total": 119,
+                "ready": 4,
+                "failing": 79,
+                "stale_ready_over_24h": ["urirun-connectors/urirun-connector-router#1 (221h)"],
+            },
+            "systemd": {"available": True, "failed_units": ["subactor-autonom-user.service"]},
+            "host_budget": {
+                "configured": True,
+                "load_per_cpu": 3.1,
+                "max_load_per_cpu": 6.0,
+                "admission_blocked": False,
+            },
+            "alerts": [
+                {
+                    "resource": "autonomy_pr_sweep",
+                    "severity": "warning",
+                    "message": "Gotowe PR oczekujące >24h (1).",
+                }
+            ],
+            "recommendations": ["Zweryfikuj PR >24h przez run-local-direct-pr.sh --preflight."],
+        },
+    )
+
+    text_res = CliRunner().invoke(quick_cmd.quick, ["--autonomy", "--no-save"])
+    assert text_res.exit_code == 0, text_res.output
+    assert "Potok autonomii: OSTRZEŻENIE" in text_res.output
+    assert "119 otwartych · 4 gotowych · 79 błędów" in text_res.output
+    assert "subactor-autonom-user.service" in text_res.output
+
+    json_res = CliRunner().invoke(quick_cmd.quick, ["--autonomy", "--json", "--no-save"])
+    assert json_res.exit_code == 0, json_res.output
+    assert json.loads(json_res.output)["autonomy"]["status"] == "degraded"

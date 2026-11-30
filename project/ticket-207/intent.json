@@ -1,0 +1,110 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-207",
+  "summary": "Add host autonomy pipeline diagnostics to fixos quick and watch",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-207/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/quick_cmd.py",
+    "fixos/diagnostics/autonomy_health.py",
+    "fixos/watch.py",
+    "tests/unit/test_autonomy_health.py",
+    "tests/unit/test_quick_cmd.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [
+    "python"
+  ],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "c4bfd0d86641fbd956a1e38bae9862064dd1b7f1",
+    "outcome": "Add bounded host autonomy pipeline diagnostics (fleet PR sweep staleness, failed systemd user autonomy units, shared host CPU budget pressure) to fixos.diagnostics.autonomy_health, fixos quick --autonomy, and WatchDaemon.",
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 9,
+      "maxAffectedComponents": 3,
+      "maxPublicInterfaceChanges": 2,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Modifying host systemd units, Validator registries, or foreign worktrees such as ticket-161.",
+      "Making network API calls or mutating external PR/Willman SQLite state."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Implement a standalone bounded diagnostic helper fixos/diagnostics/autonomy_health.py and expose it via opt-in fixos quick --autonomy and WatchDaemon(check_autonomy=True).",
+      "components": [
+        {
+          "name": "autonomy-diagnostics",
+          "paths": [
+            "fixos/diagnostics/autonomy_health.py",
+            "tests/unit/test_autonomy_health.py"
+          ]
+        },
+        {
+          "name": "quick-cli",
+          "paths": [
+            "fixos/cli/quick_cmd.py",
+            "tests/unit/test_quick_cmd.py"
+          ]
+        },
+        {
+          "name": "watch-daemon",
+          "paths": [
+            "fixos/watch.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Optional --autonomy flag on `fixos quick` CLI command",
+        "Optional `check_autonomy: bool = False` keyword parameter on `WatchDaemon`"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit adding fixos/diagnostics/autonomy_health.py and removing --autonomy / check_autonomy hooks in quick_cmd.py and watch.py."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_autonomy_health.py"
+        ],
+        "evidence": "autonomy_health module unit tests verify PR sweep parsing, systemd unit filtering, host CPU budget evaluation, and fail-open URTLog emission."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q tests/unit/test_quick_cmd.py tests/unit/test_quick_snapshot.py tests/unit/test_autonomy_phase2.py"
+        ],
+        "evidence": "quick --autonomy JSON/terminal outputs and WatchDaemon check_autonomy integration pass."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "ruff check fixos/diagnostics/autonomy_health.py fixos/cli/quick_cmd.py fixos/watch.py tests/unit/test_autonomy_health.py tests/unit/test_quick_cmd.py",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Linter and repository governance gate pass cleanly."
+      }
+    ]
+  }
+}

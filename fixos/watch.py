@@ -33,6 +33,7 @@ class WatchDaemon:
         auto_remediate: bool = False,
         remediate_cooldown: int = 1800,
         emit_urtlog: bool = True,
+        check_autonomy: bool = False,
         remediate_fn: Optional[Callable[[dict], dict]] = None,
     ):
         self.interval = interval
@@ -42,6 +43,7 @@ class WatchDaemon:
         self.auto_remediate = auto_remediate
         self.remediate_cooldown = max(0, int(remediate_cooldown))
         self.emit_urtlog = emit_urtlog
+        self.check_autonomy = bool(check_autonomy)
         self.remediate_fn = remediate_fn
         self.registry = PluginRegistry()
         self.registry.discover()
@@ -73,6 +75,20 @@ class WatchDaemon:
                 from fixos.diagnostics.quick_snapshot import collect_quick_snapshot
 
                 quick = collect_quick_snapshot(hours=6)
+                if self.check_autonomy:
+                    from fixos.diagnostics.autonomy_health import (
+                        collect_autonomy_health,
+                    )
+
+                    autonomy = collect_autonomy_health(emit_urtlog=False)
+                    quick = {
+                        **quick,
+                        "autonomy": autonomy,
+                        "alerts": [
+                            *quick.get("alerts", []),
+                            *autonomy.get("alerts", []),
+                        ],
+                    }
                 quick_alerts = self._check_quick_alerts(quick)
                 disk = quick["resources"]["disk"]
                 memory = quick["resources"]["memory"]

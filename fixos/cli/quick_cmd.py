@@ -128,6 +128,9 @@ def render_quick_snapshot(snapshot: dict[str, Any], *, compact: bool = False) ->
                 f"CPU {item['cpu_percent']:.1f}% · "
                 f"RAM {item['memory_percent']:.1f}%"
             )
+    autonomy = snapshot.get("autonomy")
+    if isinstance(autonomy, dict):
+        _render_autonomy_section(autonomy)
     click.echo(f"  Wynik w {snapshot['duration_ms']} ms (bez LLM).")
 
 
@@ -153,6 +156,50 @@ def _display_deep_plan(plan: dict[str, Any]) -> None:
     )
 
 
+def _render_autonomy_section(autonomy: dict[str, Any]) -> None:
+    """Render concise Polish autonomy pipeline health diagnostics."""
+    status = str(autonomy.get("status") or "ok")
+    status_meta = {
+        "ok": ("OK", "green"),
+        "degraded": ("OSTRZEŻENIE", "yellow"),
+        "critical": ("KRYTYCZNY", "red"),
+    }.get(status, (status.upper(), "yellow"))
+    label, color = status_meta
+    click.echo(click.style(f"  Potok autonomii: {label}", fg=color, bold=True))
+
+    sweep = autonomy.get("pr_sweep") or {}
+    if sweep.get("available"):
+        stale = sweep.get("stale_ready_over_24h") or []
+        click.echo(
+            "    • PR sweep: "
+            f"{sweep.get('total', 0)} otwartych · "
+            f"{sweep.get('ready', 0)} gotowych · "
+            f"{sweep.get('failing', 0)} błędów"
+            + (f" · >24h: {', '.join(stale[:3])}" if stale else "")
+        )
+    systemd = autonomy.get("systemd") or {}
+    failed_units = systemd.get("failed_units") or []
+    if failed_units:
+        click.echo(
+            click.style(
+                f"    • Systemd failed: {', '.join(failed_units[:4])}",
+                fg="red",
+            )
+        )
+    budget = autonomy.get("host_budget") or {}
+    if budget.get("configured"):
+        budget_state = "BLOKADA" if budget.get("admission_blocked") else "w normie"
+        click.echo(
+            f"    • Budżet CPU: {budget.get('load_per_cpu', 0):.2f}/CPU "
+            f"(limit {budget.get('max_load_per_cpu', 0):.2f}/CPU, {budget_state})"
+        )
+    for alert in autonomy.get("alerts") or []:
+        alert_color = "red" if alert.get("severity") == "critical" else "yellow"
+        click.echo(click.style(f"    ! {alert.get('message')}", fg=alert_color))
+    for hint in autonomy.get("recommendations") or []:
+        click.echo(f"    -> {hint}")
+
+
 def _is_interactive_terminal() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
@@ -176,7 +223,18 @@ def _is_interactive_terminal() -> bool:
     is_flag=True,
     help="Nie zapisuj tego pomiaru w lokalnej historii trendów.",
 )
-def quick(hours: int, json_output: bool, deep: bool, no_save: bool) -> None:
+@click.option(
+    "--autonomy",
+    is_flag=True,
+    help="Dołącz szybką diagnostykę lokalnego potoku autonomii (PR sweep, systemd, budżet CPU).",
+)
+def quick(
+    hours: int,
+    json_output: bool,
+    deep: bool,
+    no_save: bool,
+    autonomy: bool,
+) -> None:
     """Natychmiastowa analiza CPU, RAM, dysku, cache i ostatnich przyrostów.
 
     Nie używa LLM i nie skanuje rekurencyjnie całego systemu. Pierwsze
@@ -185,6 +243,10 @@ def quick(hours: int, json_output: bool, deep: bool, no_save: bool) -> None:
     from fixos.diagnostics.quick_snapshot import collect_quick_snapshot
 
     snapshot = collect_quick_snapshot(hours=hours, save=not no_save)
+    if autonomy:
+        from fixos.diagnostics.autonomy_health import collect_autonomy_health
+
+        snapshot = {**snapshot, "autonomy": collect_autonomy_health()}
     if json_output and not deep:
         click.echo(json.dumps(snapshot, ensure_ascii=False, indent=2))
         return
