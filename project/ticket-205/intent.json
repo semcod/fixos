@@ -1,0 +1,86 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-205",
+  "summary": "Publish owner-authorized rescue backup disposition report and close #247",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-205/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".governance/standard-adoption.json",
+    "docs/ANALYSIS/RESCUE_BACKUP_DISPOSITION.md",
+    "docs/README.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "dbc9af55f21693aba1799357792bb665ff745c28",
+    "outcome": "Publish compact wellmanifest/docs v2 analysis docs/ANALYSIS/RESCUE_BACKUP_DISPOSITION.md recording owner-authorized removal of the rescue backup directory (49.02 GiB) and fixos cleanup results to close semcod/fixos#247, preserve ~/bck and ~/gitive-isolated, and update docs/README.md, .governance/standard-adoption.json, and TODO.md.",
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Modifying Python or Rust runtime modules.",
+      "Invoking privileged sudo deletion for 1.72 MiB root-owned container cache leftovers.",
+      "Modifying foreign worktree or lease state for #206 (ticket-161)."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Publish docs/ANALYSIS/RESCUE_BACKUP_DISPOSITION.md (wellmanifest.docs/document/v2), index it in docs/README.md with refreshed S0 digest, and remove closed #247 bullet from TODO.md.",
+      "components": [
+        {
+          "name": "docs-analysis",
+          "paths": [
+            "docs/ANALYSIS/RESCUE_BACKUP_DISPOSITION.md",
+            "docs/README.md",
+            ".governance/standard-adoption.json",
+            "TODO.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit adding docs/ANALYSIS/RESCUE_BACKUP_DISPOSITION.md and updating docs/README.md, .governance/standard-adoption.json, and TODO.md."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "wellmanifest/docs check.py --root . --standard-revision 19efafbeb18923cfd51cc69bd519330488500137 --base dbc9af55f21693aba1799357792bb665ff745c28 --deliverable docs/ANALYSIS/RESCUE_BACKUP_DISPOSITION.md --complete"
+        ],
+        "evidence": "wellmanifest/docs compact v2 deliverable check passes with 0 findings and synchronized S0 digest."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q tests/unit/test_standard_adoption_projection.py tests/unit/test_version_parity.py",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Standard adoption S0 digest, version parity tests, and repository governance gate pass with 0 findings."
+      }
+    ]
+  }
+}

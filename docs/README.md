@@ -31,6 +31,8 @@ Ta dokumentacja dotyczy narzędzia do diagnostyki i naprawy systemu fixOS.
 
 ## Standardy i diagnostyka
 
+- [Rozstrzygnięcie kopii ratunkowej właściciela i odzyskanie miejsca (rescue-backup-disposition)](ANALYSIS/RESCUE_BACKUP_DISPOSITION.md)
+  — wykonana decyzja właściciela dla `#247` (`PLF-21837`): usunięcie `49.02 GiB` z `/home/tom/github-layout-rescue-20260820`, ponowny `fixos cleanup --threshold-gb 10 --yes` (`+66.9 GB` wolnego miejsca na `/`), zachowanie `~/bck` i `~/gitive-isolated` oraz nota o `1.72 MiB` pozostałości `root:root`.
 - [Kanarek wdrożenia fixos-native 0.2.0 i test rollbacku (native-scanner-canary-rollout)](ANALYSIS/NATIVE_SCANNER_CANARY_ROLLOUT.md)
   — dowody wdrożenia binarnego `0.2.0` z `semcod/fixos-native#2`, parytet `38 615` wpisów (`bioxfoundry`), procedury rollbacku (`FIXOS_NATIVE=off`, `.prev-0.1.0`) i zamknięcie `#250`.
 - [Wzmocnienie pętli autonomii runtime i CI (autonomy-loop-hardening)](ANALYSIS/AUTONOMY_LOOP_HARDENING.md)

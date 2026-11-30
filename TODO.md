@@ -12,10 +12,6 @@ Ostatni przegląd: 2026-11-30.
   (`#206` / `PLF-21827` / `ticket-161`). Stan: `BLOCKED` na zewnętrznym właścicielu
   `subactor/coding-agent#322` i obcej dzierżawie `agent:coding-agent`; uruchomiono
   kampanię Heyasa `eaeb1939-e028-5c09-972f-0c42d395b3ea`.
-- [ ] Kwalifikacja i rozstrzygnięcie katalogów kopii zapasowych właściciela
-  `/home/tom/github-layout-rescue-20260820` (`49.0 GiB`, aktywny proces Python
-  PID 3887), `/home/tom/bck` oraz `/home/tom/gitive-isolated` (`#247` /
-  `PLF-21837`). Stan: `BLOCKED` na `owner-decision`.
 
 ## Zasady utrzymania
 
