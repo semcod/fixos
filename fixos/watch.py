@@ -7,11 +7,12 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import logging
 import platform
 import subprocess
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 from fixos.plugins.base import Severity
 from fixos.plugins.registry import PluginRegistry
@@ -28,17 +29,28 @@ class WatchDaemon:
         modules: Optional[list[str]] = None,
         alert_on: Severity = Severity.CRITICAL,
         max_iterations: int = 0,
+        *,
+        auto_remediate: bool = False,
+        remediate_cooldown: int = 1800,
+        emit_urtlog: bool = True,
+        remediate_fn: Optional[Callable[[dict], dict]] = None,
     ):
         self.interval = interval
         self.modules = modules
         self.alert_on = alert_on
         self.max_iterations = max_iterations  # 0 = infinite
+        self.auto_remediate = auto_remediate
+        self.remediate_cooldown = max(0, int(remediate_cooldown))
+        self.emit_urtlog = emit_urtlog
+        self.remediate_fn = remediate_fn
         self.registry = PluginRegistry()
         self.registry.discover()
         self._previous_findings: set[str] = set()
         self._previous_resource_alerts: set[str] = set()
         self._iteration = 0
         self._running = True
+        self._last_remediation_mono: Optional[float] = None
+        self.remediation_history: list[dict] = []
 
     def run(self):
         """Główna pętla monitorowania."""
@@ -77,9 +89,21 @@ class WatchDaemon:
                     for alert in new_alerts:
                         self._notify(alert)
                         print(f"  ALERT: {alert}")
+                    if self.emit_urtlog:
+                        from fixos.diagnostics.urtlog_emit import emit_urtlog_record
+
+                        emit_urtlog_record(
+                            action="watch.alert",
+                            uri="fixos://watch/alert",
+                            status="succeeded",
+                            details={"iteration": self._iteration, "alerts": new_alerts},
+                        )
                 else:
                     total_findings = sum(len(r.findings) for r in results)
                     print(f"  OK — {total_findings} findings, brak nowych alertów.")
+
+                if self.auto_remediate:
+                    self._maybe_remediate(quick)
 
                 if self._running and (
                     not self.max_iterations or self._iteration < self.max_iterations
@@ -92,6 +116,69 @@ class WatchDaemon:
     def stop(self):
         """Zatrzymaj daemon."""
         self._running = False
+
+    def _maybe_remediate(self, quick: dict) -> Optional[dict]:
+        """Run bounded, cooldown-gated non-LLM cleanup on critical disk/memory alerts."""
+        critical_pressure = any(
+            alert.get("severity") == "critical"
+            and alert.get("resource") in {"disk", "memory"}
+            for alert in quick.get("alerts", [])
+        )
+        if not critical_pressure:
+            return None
+        now_mono = time.monotonic()
+        if (
+            self._last_remediation_mono is not None
+            and (now_mono - self._last_remediation_mono) < self.remediate_cooldown
+        ):
+            return None
+        self._last_remediation_mono = now_mono
+        handler = self.remediate_fn or self._default_remediate
+        outcome = handler(quick)
+        self.remediation_history.append(outcome)
+        print(
+            f"  AUTO-REMEDIATE: status={outcome.get('status', 'unknown')} "
+            f"freed_bytes={outcome.get('freed_bytes', 0)}"
+        )
+        if self.emit_urtlog:
+            from fixos.diagnostics.urtlog_emit import emit_urtlog_record
+
+            emit_urtlog_record(
+                action="watch.remediate",
+                uri="fixos://watch/remediate",
+                status="succeeded" if outcome.get("ok", True) else "failed",
+                details=outcome,
+            )
+        return outcome
+
+    @staticmethod
+    def _default_remediate(quick: dict) -> dict:
+        from click.testing import CliRunner
+
+        from fixos.cli.fix_cmd import auto_cmd
+
+        res = CliRunner().invoke(
+            auto_cmd,
+            [
+                "--yes",
+                "--no-llm",
+                "--max-fixes",
+                "0",
+                "--no-services",
+                "--state-retention-on-pressure",
+                "--json",
+            ],
+        )
+        payload: dict = {}
+        try:
+            payload = json.loads(res.stdout or res.output or "{}")
+        except ValueError:
+            payload = {}
+        return {
+            "ok": res.exit_code == 0,
+            "status": payload.get("status", "unknown"),
+            "freed_bytes": int(payload.get("disk_freed_bytes", 0)),
+        }
 
     def _check_for_new_issues(self, results) -> list[str]:
         """Wykryj nowe problemy porównując z poprzednią iteracją."""
