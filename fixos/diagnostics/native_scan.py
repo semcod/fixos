@@ -7,11 +7,13 @@ Neither implementation follows links or reads file contents.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 PROTOCOL = "fixos-scan/v1"
@@ -616,4 +618,178 @@ def scan_large_files_native(
     return _validate_large_files_payload(
         data, roots, min_bytes=min_bytes, limit=limit
     )
+
+
+def _restore_env(name: str, previous: str | None) -> None:
+    if previous is None:
+        os.environ.pop(name, None)
+    else:
+        os.environ[name] = previous
+
+
+def _scan_summary(report: dict, elapsed_seconds: float) -> dict:
+    scan = report.get("scan") or {}
+    return {
+        "backend": scan.get("backend", "python"),
+        "status": scan.get("status"),
+        "entries_scanned": int(scan.get("entries_scanned", 0)),
+        "unique_large_files": int(scan.get("unique_large_files", 0)),
+        "errors": int(scan.get("errors", 0)),
+        "elapsed_seconds": elapsed_seconds,
+    }
+
+
+def run_native_scanner_canary(
+    roots: list[str | Path],
+    *,
+    executable: Path | None = None,
+    min_bytes: int = 1_000_000,
+    limit: int = 25,
+    max_seconds: float = 10.0,
+    max_entries: int = 50_000,
+    emit_urtlog: bool = True,
+) -> dict:
+    """Verify native binary SHA-256, capabilities, read-only parity, and rollback."""
+    from fixos.diagnostics.large_files import analyze_large_files
+    from fixos.diagnostics.urtlog_emit import emit_urtlog_record
+
+    exe = executable if executable is not None else find_native_binary()
+    binary_sha256: str | None = None
+    binary_size_bytes: int | None = None
+    if exe is not None and exe.is_file() and not exe.is_symlink():
+        try:
+            binary_sha256 = hashlib.sha256(exe.read_bytes()).hexdigest()
+            binary_size_bytes = exe.stat().st_size
+        except OSError:
+            binary_sha256 = None
+            binary_size_bytes = None
+
+    caps = (
+        probe_native_capabilities(exe, timeout=min(5.0, max(1.0, max_seconds)))
+        if exe is not None
+        else None
+    )
+    has_large_files = bool(caps and "large-files" in caps.get("commands", []))
+
+    t_py = time.monotonic()
+    py_report = analyze_large_files(
+        list(roots),
+        min_bytes=min_bytes,
+        limit=limit,
+        max_seconds=max_seconds,
+        max_entries=max_entries,
+        native=False,
+    )
+    py_elapsed = round(time.monotonic() - t_py, 4)
+
+    nat_report: dict | None = None
+    nat_elapsed: float | None = None
+    native_used = False
+    parity_matched = False
+
+    prev_bin = os.environ.get("FIXOS_NATIVE_BIN")
+    prev_flag = os.environ.get("FIXOS_NATIVE")
+    if has_large_files and exe is not None and exe.is_absolute():
+        try:
+            os.environ["FIXOS_NATIVE_BIN"] = str(exe)
+            os.environ.pop("FIXOS_NATIVE", None)
+            t_nat = time.monotonic()
+            nat_report = analyze_large_files(
+                list(roots),
+                min_bytes=min_bytes,
+                limit=limit,
+                max_seconds=max_seconds,
+                max_entries=max_entries,
+                native=True,
+            )
+            nat_elapsed = round(time.monotonic() - t_nat, 4)
+        finally:
+            _restore_env("FIXOS_NATIVE_BIN", prev_bin)
+            _restore_env("FIXOS_NATIVE", prev_flag)
+
+        native_used = (nat_report.get("scan") or {}).get("backend") == "fixos-native"
+        py_set = {
+            (r["path"], r["logical_bytes"], r["decision"])
+            for r in py_report.get("files", [])
+        }
+        nat_set = {
+            (r["path"], r["logical_bytes"], r["decision"])
+            for r in nat_report.get("files", [])
+        }
+        if (
+            (py_report.get("scan") or {}).get("complete")
+            and (nat_report.get("scan") or {}).get("complete")
+        ):
+            parity_matched = py_set == nat_set
+        else:
+            parity_matched = (
+                native_used
+                and (nat_report.get("scan") or {}).get("errors")
+                == (py_report.get("scan") or {}).get("errors")
+            )
+
+    rollback_verified = False
+    try:
+        os.environ["FIXOS_NATIVE"] = "off"
+        rb_report = analyze_large_files(
+            list(roots),
+            min_bytes=min_bytes,
+            limit=limit,
+            max_seconds=max_seconds,
+            max_entries=max_entries,
+            native=True,
+        )
+        rollback_verified = (
+            find_native_binary() is None
+            and (rb_report.get("scan") or {}).get("backend", "python") == "python"
+            and rb_report.get("data_mutations") == 0
+        )
+    finally:
+        _restore_env("FIXOS_NATIVE", prev_flag)
+
+    ok = bool(has_large_files and native_used and parity_matched and rollback_verified)
+    if ok:
+        fallback_reason = None
+    elif exe is None:
+        fallback_reason = "binary_not_found"
+    elif not has_large_files:
+        fallback_reason = "capabilities_missing_large_files"
+    elif not native_used:
+        fallback_reason = "native_backend_fallback"
+    elif not parity_matched:
+        fallback_reason = "parity_mismatch"
+    else:
+        fallback_reason = "rollback_failed"
+
+    result = {
+        "schema": "fixos.native-scanner-canary/v1",
+        "ok": ok,
+        "binary": str(exe) if exe is not None else None,
+        "binary_sha256": binary_sha256,
+        "binary_size_bytes": binary_size_bytes,
+        "capabilities": caps,
+        "parity_matched": parity_matched,
+        "rollback_verified": rollback_verified,
+        "fallback_reason": fallback_reason,
+        "python_reference": _scan_summary(py_report, py_elapsed),
+        "native_scan": None
+        if nat_report is None or nat_elapsed is None
+        else _scan_summary(nat_report, nat_elapsed),
+    }
+    if emit_urtlog:
+        emit_urtlog_record(
+            action="storage.native_canary",
+            uri="fixos://storage/native-canary",
+            status="succeeded" if ok else "failed",
+            details={
+                "ok": ok,
+                "binary": result["binary"],
+                "binary_sha256": binary_sha256,
+                "version": (caps or {}).get("version"),
+                "parity_matched": parity_matched,
+                "rollback_verified": rollback_verified,
+                "fallback_reason": fallback_reason,
+            },
+        )
+    return result
 

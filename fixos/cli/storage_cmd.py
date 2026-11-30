@@ -257,8 +257,22 @@ def render_report(report: dict, output_format: str) -> str:
     type=click.Path(dir_okay=False, path_type=Path),
     help="Zapisz raport w nowym pliku; istniejący plik jest chroniony.",
 )
+@click.option(
+    "--verify-native",
+    is_flag=True,
+    default=False,
+    help="Zweryfikuj binarkę fixos-native (SHA-256, capabilities, kanarek względem Pythona i test rollbacku).",
+)
 def storage(
-    paths, min_mb, limit, max_seconds, max_entries, output_format, json_output, output
+    paths,
+    min_mb,
+    limit,
+    max_seconds,
+    max_entries,
+    output_format,
+    json_output,
+    output,
+    verify_native,
 ):
     """Diagnozuj duże pliki i pogrupuj decyzje bez kasowania i bez LLM.
 
@@ -272,14 +286,36 @@ def storage(
     if not math.isfinite(min_mb) or not math.isfinite(max_seconds):
         raise click.UsageError("Próg i budżet muszą być liczbami skończonymi.")
     try:
-        report = analyze_large_files(
-            list(paths) or [Path.home()],
-            min_bytes=int(min_mb * 10**6),
-            limit=limit,
-            max_seconds=max_seconds,
-            max_entries=max_entries,
-        )
-        rendered = render_report(report, output_format)
+        target_paths = list(paths) or [Path.home()]
+        if verify_native:
+            from fixos.diagnostics.native_scan import run_native_scanner_canary
+
+            canary = run_native_scanner_canary(
+                target_paths,
+                min_bytes=int(min_mb * 10**6),
+                limit=limit,
+                max_seconds=max_seconds,
+                max_entries=max_entries,
+            )
+            if output_format == "json":
+                rendered = json.dumps(canary, indent=2, ensure_ascii=False) + "\n"
+            else:
+                state_label = "OK" if canary["ok"] else f"FALLBACK ({canary['fallback_reason']})"
+                version = (canary.get("capabilities") or {}).get("version") or "brak"
+                rendered = (
+                    f"Kanarek fixos-native: {state_label}\n"
+                    f"Binarka: {canary['binary'] or 'brak'} (wersja={version}, sha256={canary['binary_sha256'] or 'brak'})\n"
+                    f"Parytet wyników z Pythonem: {canary['parity_matched']} | Test rollbacku (FIXOS_NATIVE=off): {canary['rollback_verified']}\n"
+                )
+        else:
+            report = analyze_large_files(
+                target_paths,
+                min_bytes=int(min_mb * 10**6),
+                limit=limit,
+                max_seconds=max_seconds,
+                max_entries=max_entries,
+            )
+            rendered = render_report(report, output_format)
         if output:
             with output.open("x", encoding="utf-8", newline="") as destination:
                 destination.write(rendered)

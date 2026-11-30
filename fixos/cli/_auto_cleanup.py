@@ -436,6 +436,7 @@ def cleanup_docker_builder(*, dry_run: bool, yes: bool) -> None:
 def collect_unresolved_pressure_triage(
     root: Path | None = None,
     *,
+    state_roots: list[Path] | None = None,
     max_seconds: float = 2.5,
     max_entries: int = 15_000,
     limit: int = 8,
@@ -443,6 +444,7 @@ def collect_unresolved_pressure_triage(
     """Run a bounded read-only triage snapshot when disk pressure persists after cleanup."""
     from fixos.diagnostics.large_files import analyze_large_files
     from fixos.diagnostics.process_states import summarize_process_states
+    from fixos.diagnostics.state_retention import scan_state_retention
 
     target = root or Path.home()
     scan_info: dict = {}
@@ -471,6 +473,29 @@ def collect_unresolved_pressure_triage(
     except (OSError, ValueError, AttributeError):
         pass
 
+    effective_state_roots = (
+        state_roots
+        if state_roots is not None
+        else ([target / ".local" / "state", target / ".local" / "share"] if root is not None else None)
+    )
+    reclaimable_state_stores: list[dict] = []
+    reclaimable_state_partition_bytes = 0
+    try:
+        stores = scan_state_retention(7, roots=effective_state_roots)
+        for store in stores[:5]:
+            reclaimable_state_stores.append(
+                {
+                    "path": str(store.path),
+                    "old_days": len(store.old_days),
+                    "reclaimable_bytes": int(store.reclaimable_bytes),
+                }
+            )
+        reclaimable_state_partition_bytes = sum(
+            int(store.reclaimable_bytes) for store in stores
+        )
+    except (OSError, ValueError):
+        pass
+
     try:
         proc_states = summarize_process_states()
     except OSError:
@@ -487,6 +512,8 @@ def collect_unresolved_pressure_triage(
             process_probe.get("open_deleted_allocated_bytes", 0)
         ),
         "top_groups": top_groups,
+        "reclaimable_state_partition_bytes": reclaimable_state_partition_bytes,
+        "reclaimable_state_stores": reclaimable_state_stores,
         "uninterruptible_d_count": int(proc_states.get("uninterruptible_d_count", 0)),
         "zombie_count": int(proc_states.get("zombie_count", 0)),
     }
