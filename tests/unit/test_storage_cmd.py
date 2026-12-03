@@ -19,6 +19,7 @@ def test_cli_works_without_llm_config_network_or_subprocess(tmp_path, monkeypatc
 
     monkeypatch.setattr(FixOsConfig, "load", forbidden)
     monkeypatch.setattr(subprocess, "run", forbidden)
+    monkeypatch.setenv("FIXOS_NATIVE", "off")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     path = tmp_path / "large.zip"

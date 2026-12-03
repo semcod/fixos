@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-209",
+  "summary": "Disable native scanner in storage CLI no-subprocess test",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-209/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/unit/test_storage_cmd.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [
+    "python"
+  ],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "ae5bd349bd8d001e8e36e35a4e0a0f3d3ec3ca73",
+    "outcome": "Ensure test_cli_works_without_llm_config_network_or_subprocess disables fixos-native discovery via FIXOS_NATIVE=off so it tests the pure-Python no-subprocess path even when fixos-native is installed on the host.",
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Modifying production storage scanner or fixos-native discovery behavior.",
+      "Modifying foreign worktrees or unrelated tests."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Set monkeypatch.setenv('FIXOS_NATIVE', 'off') inside test_cli_works_without_llm_config_network_or_subprocess matching sibling unit tests in test_cleanup_space.py, test_native_large_files.py, test_native_scan.py, and test_venv_cleanup.py.",
+      "components": [
+        {
+          "name": "storage-cli-unit-tests",
+          "paths": [
+            "tests/unit/test_storage_cmd.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the single monkeypatch.setenv('FIXOS_NATIVE', 'off') line in tests/unit/test_storage_cmd.py."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -vv tests/unit/test_storage_cmd.py",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Storage CLI unit tests pass without invoking subprocess.run or fixos-native and governance gate exits 0."
+      }
+    ]
+  }
+}
