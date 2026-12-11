@@ -90,13 +90,14 @@ class Plugin(DiagnosticPlugin):
         # Open ports
         ports = self._check_open_ports()
         raw_data["open_ports"] = ports
-        risky_ports = [p for p in ports.get("ports", []) if p.get("risky")]
+        # One service listening on IPv4 and IPv6 is one exposed port, not two.
+        risky_ports = sorted({p["port"] for p in ports.get("ports", []) if p.get("risky")})
         if risky_ports:
             findings.append(
                 Finding(
                     title=f"{len(risky_ports)} ryzykownych otwartych portów",
                     severity=Severity.WARNING,
-                    description=f"Otwarte porty: {', '.join(str(p['port']) for p in risky_ports)}",
+                    description=f"Otwarte porty: {', '.join(str(port) for port in risky_ports)}",
                     suggestion="Sprawdź czy te usługi powinny być dostępne z zewnątrz.",
                 )
             )
@@ -177,7 +178,8 @@ class Plugin(DiagnosticPlugin):
                             {
                                 "port": port,
                                 "address": addr,
-                                "risky": port in risky_ports,
+                                # Loopback-only listeners are not reachable from the network.
+                                "risky": port in risky_ports and not _is_loopback(addr),
                             }
                         )
         return {"ports": ports}
@@ -210,3 +212,10 @@ class Plugin(DiagnosticPlugin):
             )
             active = ok2 and "active" in stdout2
         return {"installed": installed, "active": active}
+
+
+def _is_loopback(address: str) -> bool:
+    """True when an ``ss`` local address (``host:port``) binds loopback only."""
+    host = address.rsplit(":", 1)[0].strip("[]")
+    host = host.split("%", 1)[0]
+    return host == "::1" or host == "localhost" or host.startswith("127.")

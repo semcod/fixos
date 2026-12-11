@@ -128,6 +128,16 @@ class Plugin(DiagnosticPlugin):
         if ok and stdout:
             for line in stdout.splitlines():
                 parts = line.split()
-                if len(parts) >= 3:
+                if len(parts) >= 3 and not _readonly_by_design(parts[2]):
                     ro_mounts.append(parts[2])
         return {"readonly_mounts": ro_mounts}
+
+
+# systemd mounts each unit's credentials read-only on purpose (LoadCredential=);
+# they are not a failing filesystem and need no fsck or remount.
+_READONLY_BY_DESIGN_PREFIXES = ("/run/credentials/",)
+
+
+def _readonly_by_design(mount_point: str) -> bool:
+    """True for mount points that are read-only by design, not by failure."""
+    return mount_point.startswith(_READONLY_BY_DESIGN_PREFIXES)
