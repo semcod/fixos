@@ -613,6 +613,23 @@ def _cleanup_snap_old(
 # ── systemd journal ──────────────────────────────────────────────────────
 
 
+_SIZE_UNITS = {"": 1, "B": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
+
+
+def _size_bytes(text: str) -> int | None:
+    """Parse a journald size such as ``500M`` or ``392.6M``; None when unknown."""
+    match = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([BKMGT]?)\s*", text or "")
+    if match is None:
+        return None
+    return int(float(match.group(1)) * _SIZE_UNITS[match.group(2)])
+
+
+def _journal_usage_bytes(report: str) -> int | None:
+    """Bytes from ``journalctl --disk-usage`` output, or None when not parseable."""
+    match = re.search(r"take up ([0-9]+(?:\.[0-9]+)?[BKMGT]?)\b", report or "")
+    return _size_bytes(match.group(1)) if match else None
+
+
 def _cleanup_journal(
     json_output: bool, dry_run: bool, list_only: bool, yes: bool
 ) -> None:
@@ -632,9 +649,17 @@ def _cleanup_journal(
     click.echo(f"Aktualne zużycie journald: {usage.stdout.strip()}")
     if list_only:
         return
+    current = _journal_usage_bytes(usage.stdout)
+    if yes and current is not None and current <= _size_bytes(_JOURNAL_DEFAULT_SIZE):
+        click.echo(
+            f"Journal mieści się już w {_JOURNAL_DEFAULT_SIZE}; vacuum pominięty."
+        )
+        return
+    # Without a prompt, sudo must fail fast instead of waiting for a password.
+    sudo = ["sudo", "-n"] if yes else ["sudo"]
     if dry_run:
         _show_dry_run_commands(
-            [["sudo", "journalctl", f"--vacuum-size={_JOURNAL_DEFAULT_SIZE}"]]
+            [[*sudo, "journalctl", f"--vacuum-size={_JOURNAL_DEFAULT_SIZE}"]]
         )
         return
     if yes:
@@ -659,9 +684,7 @@ def _cleanup_journal(
             click.echo("Anulowano.")
             return
     try:
-        result = _run_cmd(
-            ["sudo", "journalctl", f"--vacuum-size={size}"], timeout=300
-        )
+        result = _run_cmd([*sudo, "journalctl", f"--vacuum-size={size}"], timeout=300)
     except (OSError, subprocess.TimeoutExpired) as exc:
         click.echo(click.style(f"Błąd journalctl: {exc}", fg="red"))
         return

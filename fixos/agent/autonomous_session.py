@@ -84,6 +84,10 @@ class FixAction:
     timestamp: float = field(default_factory=time.time)
 
 
+# Problem titles printed in the text summary; JSON output keeps the full list.
+PROBLEMS_SHOWN = 10
+
+
 @dataclass
 class AgentReport:
     fixes_applied: list = field(default_factory=list)
@@ -118,6 +122,13 @@ class AgentReport:
             f"  🔎 Wyszukiwania: {len(self.searches_done)}",
             f"  🔴 Wykryte problemy: {len(self.problems_found)}",
         ]
+        if self.problems_found:
+            lines.append("\n  Wykryte problemy:")
+            shown = self.problems_found[:PROBLEMS_SHOWN]
+            lines.extend(f"    - {str(problem)[:160]}" for problem in shown)
+            hidden = len(self.problems_found) - len(shown)
+            if hidden > 0:
+                lines.append(f"    … i {hidden} kolejnych (pełna lista w --json)")
         if action_lines:
             lines.append("\n  Akcje sesji:")
             lines.extend(action_lines)
