@@ -12,6 +12,7 @@
     "project/ticket-216/**",
     "TODO.md",
     "project/TICKETS.md",
+    "fixos/poa_registry.py",
     "fixos/cli/main.py",
     "fixos/cli/orphans_cmd.py",
     "fixos/diagnostics/orphaned_sessions.py",
@@ -31,7 +32,7 @@
     "complexity": "S",
     "estimatedMinutes": 110,
     "budgets": {
-      "maxImplementationFiles": 4,
+      "maxImplementationFiles": 5,
       "maxAffectedComponents": 1,
       "maxPublicInterfaceChanges": 0,
       "maxRuntimeDependencies": 0
@@ -52,7 +53,8 @@
             "fixos/diagnostics/orphaned_sessions.py",
             "fixos/cli/orphans_cmd.py",
             "fixos/cli/main.py",
-            "tests/unit/test_orphaned_sessions.py"
+            "tests/unit/test_orphaned_sessions.py",
+            "fixos/poa_registry.py"
           ]
         }
       ],

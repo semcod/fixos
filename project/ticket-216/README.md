@@ -28,7 +28,9 @@ nothing in the tree has an established connection. Everything else is reported a
 protected together with the reason.
 
 Scope (workstream `application`): `fixos/diagnostics/orphaned_sessions.py`,
-`fixos/cli/orphans_cmd.py`, `fixos/cli/main.py`, `tests/unit/test_orphaned_sessions.py`.
+`fixos/cli/orphans_cmd.py`, `fixos/cli/main.py`, `fixos/poa_registry.py` (the public
+capability registry, which requires an entry for every new CLI command) and
+`tests/unit/test_orphaned_sessions.py`.
 `fixos anomalies` itself is not changed: ticket-211 holds `anomalies_cmd.py` and
 `host_anomalies.py`.
 
