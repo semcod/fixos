@@ -1,0 +1,88 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-216",
+  "summary": "Detect and stop orphaned desktop session trees with fixos orphans",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-216/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/main.py",
+    "fixos/cli/orphans_cmd.py",
+    "fixos/diagnostics/orphaned_sessions.py",
+    "tests/unit/test_orphaned_sessions.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "935f56d6674e7f20725a6dbe0f43b53b98c66f38",
+    "outcome": "fixos orphans reports leaked X-server session trees whose launcher is gone and, on request, stops the safe ones; the existing process scan could not see them because every leaked tree has its own display and port.",
+    "complexity": "S",
+    "estimatedMinutes": 110,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Changing fixos anomalies: ticket-211 holds anomalies_cmd.py and host_anomalies.py.",
+      "Stopping anything without the explicit --stop option.",
+      "Changing the launcher scripts that leak the sessions."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add a self-contained diagnostic module and a dedicated command, registered in the lazy command table of the CLI. The process scan of fixos anomalies is not touched.",
+      "components": [
+        {
+          "name": "orphans-diagnostic",
+          "paths": [
+            "fixos/diagnostics/orphaned_sessions.py",
+            "fixos/cli/orphans_cmd.py",
+            "fixos/cli/main.py",
+            "tests/unit/test_orphaned_sessions.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-216 commit. No data or configuration is changed. A stopped session cannot be brought back, which is why --stop is explicit, every pid is checked again before a signal and every stop writes a receipt."
+    },
+    "validation": [
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m ruff check fixos/diagnostics/orphaned_sessions.py fixos/cli/orphans_cmd.py fixos/cli/main.py tests/unit/test_orphaned_sessions.py",
+          "python -m pytest tests/unit/test_orphaned_sessions.py tests/unit/test_host_anomalies_process_only.py tests/unit/test_host_anomalies.py"
+        ],
+        "evidence": "ruff reports no finding; the new tests and the existing anomaly tests pass through the approved runtime."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m fixos orphans --json",
+          "python -m fixos orphans --stop --dry-run"
+        ],
+        "evidence": "On the host with the leak the report names the leaked sessions as safe and the systemd-managed workspace as protected; the dry run sends no signal."
+      }
+    ]
+  }
+}
