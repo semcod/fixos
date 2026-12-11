@@ -14,8 +14,10 @@
     "project/TICKETS.md",
     "fixos/diagnostics/quick_snapshot.py",
     "fixos/watch.py",
+    "fixos/uribus_sink.py",
     "tests/unit/test_quick_snapshot.py",
-    "tests/unit/test_watch_memory_guard.py"
+    "tests/unit/test_watch_memory_guard.py",
+    "tests/unit/test_uribus_sink.py"
   ],
   "forbiddenPaths": [
     "project/ticket-*/user-*.md"
@@ -28,12 +30,12 @@
     "targetBranch": "main",
     "acceptedBaseSha": "935f56d6674e7f20725a6dbe0f43b53b98c66f38",
     "outcome": "fixos quick reports over-commit and memory PSI as freeze risk, and the watch guard remediates critical swap/commit/pressure instead of only disk and RAM.",
-    "complexity": "S",
-    "estimatedMinutes": 40,
+    "complexity": "M",
+    "estimatedMinutes": 55,
     "budgets": {
-      "maxImplementationFiles": 4,
-      "maxAffectedComponents": 2,
-      "maxPublicInterfaceChanges": 1,
+      "maxImplementationFiles": 6,
+      "maxAffectedComponents": 3,
+      "maxPublicInterfaceChanges": 2,
       "maxRuntimeDependencies": 0
     },
     "runtimeDependencies": [],
@@ -58,6 +60,13 @@
           "paths": [
             "fixos/watch.py",
             "tests/unit/test_watch_memory_guard.py"
+          ]
+        },
+        {
+          "name": "uribus-sink",
+          "paths": [
+            "fixos/uribus_sink.py",
+            "tests/unit/test_uribus_sink.py"
           ]
         }
       ],

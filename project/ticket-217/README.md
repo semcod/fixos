@@ -41,7 +41,12 @@ journald/oomd/writeback host configuration (twinerd/hostguard ticket-024).
   remediation for critical `swap`/`commit`/`pressure` alerts and never for
   warnings.
 - [x] AC-04: `pytest tests/unit/test_quick_snapshot.py
-  tests/unit/test_watch_memory_guard.py` and the governance gate pass.
+  tests/unit/test_watch_memory_guard.py tests/unit/test_uribus_sink.py` and the
+  governance gate pass.
+- [x] AC-05: every watch iteration publishes one bounded evaluation to the
+  loopback UriBus as `FIXOS_<RESOURCE>_<SEVERITY>` (or `FIXOS_CLEAN`) through
+  `proc://uribus/eval/record`, fail-open and opt-in via `FIXOS_URIBUS_URL` /
+  `FIXOS_EMIT_URIBUS`.
 
 ## Session authorization
 

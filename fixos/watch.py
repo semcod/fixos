@@ -90,6 +90,12 @@ class WatchDaemon:
                         ],
                     }
                 quick_alerts = self._check_quick_alerts(quick)
+                try:
+                    from fixos.uribus_sink import emit_snapshot_to_uribus
+
+                    emit_snapshot_to_uribus(quick)
+                except Exception:  # noqa: BLE001 - telemetry must never stop the watch loop
+                    pass
                 disk = quick["resources"]["disk"]
                 memory = quick["resources"]["memory"]
                 print(
