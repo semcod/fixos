@@ -1,0 +1,84 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-213",
+  "summary": "diagnostics: ignore systemd credential mounts and count each exposed port once",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-213/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/plugins/builtin/disk.py",
+    "fixos/plugins/builtin/security.py",
+    "tests/unit/test_readonly_and_port_findings.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [
+    "python"
+  ],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "6f560b017ba218cec999bb4039af64be41a8bf49",
+    "outcome": "Disk diagnostics stop reporting systemd /run/credentials mounts as critical read-only partitions, and security diagnostics count a dual-stack listener once and ignore loopback-only listeners when flagging risky open ports.",
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Changing the risky port list or firewall check.",
+      "Modifying foreign worktrees (ticket-210, ticket-211, ticket-212)."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Filter read-only mounts through a prefix allow-list of by-design read-only mount points (/run/credentials/). Mark loopback-bound listeners as not risky and deduplicate risky ports by number before building the finding.",
+      "components": [
+        {
+          "name": "disk-diagnostics",
+          "paths": [
+            "fixos/plugins/builtin/disk.py"
+          ]
+        },
+        {
+          "name": "security-diagnostics",
+          "paths": [
+            "fixos/plugins/builtin/security.py",
+            "tests/unit/test_readonly_and_port_findings.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-213 commit; no data or configuration migration is involved."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -vv tests/unit/test_readonly_and_port_findings.py",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Credential mounts are ignored, a real read-only mount is still reported, 0.0.0.0:5432 plus [::]:5432 is one risky port, and loopback listeners are not risky."
+      }
+    ]
+  }
+}
