@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from fixos.plugins.base import DiagnosticPlugin, DiagnosticResult, Finding, Severity
 from fixos.platform_utils import run_command
+from fixos.plugins.base import DiagnosticPlugin, DiagnosticResult, Finding, Severity
 
 
 class Plugin(DiagnosticPlugin):

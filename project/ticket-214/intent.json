@@ -1,0 +1,77 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-214",
+  "summary": "lint: sort imports in disk and security builtin plugins",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P3",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-214/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/plugins/builtin/disk.py",
+    "fixos/plugins/builtin/security.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [
+    "python"
+  ],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "6b66cb626b6450d1b0e5ce3b86d338d4e73891ef",
+    "outcome": "The changed-files ruff step passes for fixos/plugins/builtin/disk.py and security.py; it failed on PR #276 with I001 unsorted imports.",
+    "complexity": "XS",
+    "estimatedMinutes": 5,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Behaviour changes in the diagnostics plugins."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Apply ruff's I001 autofix, which only reorders the two import lines in each file.",
+      "components": [
+        {
+          "name": "builtin-diagnostic-plugins",
+          "paths": [
+            "fixos/plugins/builtin/disk.py",
+            "fixos/plugins/builtin/security.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-214 commit."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "ruff check fixos/plugins/builtin/disk.py fixos/plugins/builtin/security.py",
+          "pytest -vv tests/unit/test_readonly_and_port_findings.py",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "ruff reports no findings, the plugin tests pass and the governance gate exits 0."
+      }
+    ]
+  }
+}
