@@ -621,6 +621,26 @@ def auto_cmd(
         # A dry run previews the selected stages even when the target is met.
         return dry_run or current_free_bytes < target_free_bytes
 
+    # A real run skips every disk stage when the target is already met; say so,
+    # so a preview listing stages is never mistaken for work that will happen.
+    cleanup_skipped_reason = (
+        "target_met" if disc and before_free_bytes >= target_free_bytes else None
+    )
+    if cleanup_skipped_reason and not json_output:
+        click.echo(
+            click.style(
+                f"Cel wolnego miejsca {_format_bytes(target_free_bytes)} jest już "
+                f"osiągnięty ({_format_bytes(before_free_bytes)} wolne): "
+                + (
+                    "podgląd pokazuje etapy, ale prawdziwe uruchomienie je pominie. "
+                    if dry_run
+                    else "czyszczenie dysku pominięte. "
+                )
+                + "Podnieś --free-gb, aby je wymusić.",
+                fg="yellow",
+            )
+        )
+
     def refresh_free_bytes() -> None:
         nonlocal current_free_bytes
         if not dry_run:
@@ -1029,6 +1049,8 @@ def auto_cmd(
         "steps_executed": steps_executed,
         "fixes_applied": len(report.fixes_applied),
         "problems_found": len(report.problems_found),
+        "problems": [str(problem) for problem in report.problems_found],
+        "cleanup_skipped_reason": cleanup_skipped_reason,
         "disk_free_before_bytes": before_free_bytes,
         "disk_free_after_bytes": after_free_bytes,
         "disk_freed_bytes": freed_bytes,

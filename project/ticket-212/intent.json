@@ -1,0 +1,89 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-212",
+  "summary": "auto: explain target-met skips, list detected problems, non-interactive journal vacuum",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-212/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/agent/autonomous_session.py",
+    "fixos/cli/_cleanup_space.py",
+    "fixos/cli/fix_cmd.py",
+    "tests/unit/test_auto_target_and_problems.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [
+    "python"
+  ],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "6f560b017ba218cec999bb4039af64be41a8bf49",
+    "outcome": "fixos auto explains when a met free-space target skips every disk stage (text notice and JSON cleanup_skipped_reason), lists detected problem titles in the session summary and JSON problems, and vacuums journald only above its target with non-interactive sudo -n.",
+    "complexity": "S",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Changing which cache paths are considered safe to remove.",
+      "Changing the default --free-gb target or stage order.",
+      "Modifying foreign worktrees (ticket-210, ticket-211)."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Compute cleanup_skipped_reason once from the free space before cleanup and the target; report it in text and JSON without changing stage gating. Expose AgentReport.problems_found as a JSON list and print up to PROBLEMS_SHOWN titles. Parse journalctl --disk-usage to skip a vacuum already within target and use sudo -n whenever no prompt is allowed.",
+      "components": [
+        {
+          "name": "auto-command",
+          "paths": [
+            "fixos/cli/fix_cmd.py",
+            "fixos/agent/autonomous_session.py",
+            "tests/unit/test_auto_target_and_problems.py"
+          ]
+        },
+        {
+          "name": "journal-cleanup",
+          "paths": [
+            "fixos/cli/_cleanup_space.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "fixos auto --json adds additive fields problems (list of strings) and cleanup_skipped_reason (null or target_met)."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-212 commit; no data or configuration migration is involved."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -vv tests/unit/test_auto_target_and_problems.py tests/unit/test_auto_no_llm.py",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Target-met skip, problem listing and non-interactive journal vacuum are covered and the governance gate exits 0."
+      }
+    ]
+  }
+}
