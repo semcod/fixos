@@ -1,7 +1,6 @@
 import json
 import os
 import shutil
-import signal
 from pathlib import Path
 
 import pytest
@@ -12,14 +11,16 @@ from fixos.diagnostics import orphaned_sessions
 from fixos.diagnostics.orphaned_sessions import (
     RECEIPT_SCHEMA,
     SCHEMA,
+    SIGKILL,
+    SIGTERM,
     scan_orphaned_sessions,
     stop_orphaned_sessions,
 )
 
 UPTIME = 1_000_000.0
 HOUR = 3600
-TICKS = os.sysconf("SC_CLK_TCK")
-PAGE = os.sysconf("SC_PAGE_SIZE")
+TICKS = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+PAGE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
 SCOPE = "vte-spawn-07f2d5d5.scope"
 OTHER_SCOPE = "vte-spawn-02b28c71.scope"
 INIT_PID = 3355
@@ -182,8 +183,9 @@ def test_other_users_session_is_protected(tmp_path, monkeypatch):
     _uptime(tmp_path)
     _session(tmp_path, 500)
     real = orphaned_sessions._uid
+    other = os.getuid() + 1 if hasattr(os, "getuid") else 1000
     monkeypatch.setattr(
-        orphaned_sessions, "_uid", lambda entry: 0 if entry.name == "500" else real(entry)
+        orphaned_sessions, "_uid", lambda entry: other if entry.name == "500" else real(entry)
     )
 
     findings = scan_orphaned_sessions(proc=tmp_path)
@@ -241,7 +243,7 @@ def test_stop_terminates_only_the_safe_session_and_writes_a_receipt(tmp_path):
     _session(tmp_path, 500)
     _session(tmp_path, 700, unit="twinerd-llm-sessions.service")
     findings = scan_orphaned_sessions(proc=tmp_path)
-    killer = _Killer(tmp_path, vanish=(signal.SIGTERM,))
+    killer = _Killer(tmp_path, vanish=(SIGTERM,))
 
     result = stop_orphaned_sessions(
         findings, proc=tmp_path, receipt_dir=tmp_path / "receipts", kill=killer, pause=lambda _: None
@@ -260,14 +262,14 @@ def test_stop_escalates_to_kill_after_the_grace_period(tmp_path):
     _uptime(tmp_path)
     _session(tmp_path, 500)
     findings = scan_orphaned_sessions(proc=tmp_path)
-    killer = _Killer(tmp_path, vanish=(signal.SIGKILL,))
+    killer = _Killer(tmp_path, vanish=(SIGKILL,))
 
     result = stop_orphaned_sessions(
         findings, proc=tmp_path, receipt_dir=None, kill=killer, pause=lambda _: None, grace_seconds=0.2
     )
 
     assert result["stopped"][0]["signals"] == "TERM+KILL"
-    assert [number for _, number in killer.sent] == [signal.SIGTERM] * 3 + [signal.SIGKILL] * 3
+    assert [number for _, number in killer.sent] == [SIGTERM] * 3 + [SIGKILL] * 3
     assert "receipt" not in result
 
 
@@ -291,7 +293,7 @@ def test_stop_refuses_a_pid_that_was_reused(tmp_path):
     findings = scan_orphaned_sessions(proc=tmp_path)
     shutil.rmtree(tmp_path / "501")
     _task(tmp_path, 501, "python", parent=1, start=UPTIME - 10)  # another process, same pid
-    killer = _Killer(tmp_path, vanish=(signal.SIGTERM,))
+    killer = _Killer(tmp_path, vanish=(SIGTERM,))
 
     result = stop_orphaned_sessions(
         findings, proc=tmp_path, receipt_dir=None, kill=killer, pause=lambda _: None

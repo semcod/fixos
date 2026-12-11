@@ -38,6 +38,8 @@ _KIB = 1024
 _DISPLAY = re.compile(r"(?:^|\s):(\d+)(?:\s|$)")
 _RFB_PORT = re.compile(r"(?:^|\s)-rfbport (\d+)(?:\s|$)")
 _SOCKET = re.compile(r"^socket:\[(\d+)\]$")
+SIGTERM = signal.SIGTERM
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 
 
 @dataclass
@@ -104,6 +106,28 @@ def _display_env(entry: Path) -> str | None:
     return None
 
 
+def _page_size() -> int:
+    """Page size from sysconf where it exists; Windows has no sysconf."""
+    sysconf = getattr(os, "sysconf", None)
+    try:
+        return int(sysconf("SC_PAGE_SIZE")) if sysconf is not None else 4096
+    except (ValueError, OSError):
+        return 4096
+
+
+def _clock_ticks() -> int:
+    sysconf = getattr(os, "sysconf", None)
+    try:
+        return int(sysconf("SC_CLK_TCK")) if sysconf is not None else 100
+    except (ValueError, OSError):
+        return 100
+
+
+def _owner_uid() -> int:
+    getuid = getattr(os, "getuid", None)
+    return int(getuid()) if getuid is not None else -1
+
+
 def _resident_bytes(entry: Path) -> int:
     raw = _read_bytes(entry / "statm")
     if not raw:
@@ -111,7 +135,7 @@ def _resident_bytes(entry: Path) -> int:
     fields = raw.split()
     if len(fields) < 2 or not fields[1].isdigit():
         return 0
-    return int(fields[1]) * os.sysconf("SC_PAGE_SIZE")
+    return int(fields[1]) * _page_size()
 
 
 def _uid(entry: Path) -> int:
@@ -243,10 +267,10 @@ def scan_orphaned_sessions(
     """Report X-server trees whose launcher is gone, one safe finding per cgroup unit."""
     try:
         uptime = float((proc / "uptime").read_text().split()[0])
-        ticks = os.sysconf("SC_CLK_TCK")
+        ticks = _clock_ticks()
     except (OSError, ValueError, IndexError):
         return []
-    owner = os.getuid() if uid is None else uid
+    owner = _owner_uid() if uid is None else uid
     tasks = _tasks(proc)
     if not tasks:
         return []
@@ -394,7 +418,7 @@ def stop_orphaned_sessions(
     time the scan saw, belong to the caller and not be the caller itself. A process
     that ignores SIGTERM receives SIGKILL after the grace period.
     """
-    owner = os.getuid() if uid is None else uid
+    owner = _owner_uid() if uid is None else uid
     send = kill or os.kill
     wait = pause or time.sleep
     own = {os.getpid(), os.getppid()}
@@ -424,7 +448,7 @@ def stop_orphaned_sessions(
             if not live:
                 continue
             signals = ["TERM"]
-            _signal(send, live, signal.SIGTERM, result, session["pid"])
+            _signal(send, live, SIGTERM, result, session["pid"])
             remaining = _alive(proc, live)
             for _ in range(max(1, int(grace_seconds / 0.2))):
                 if not remaining:
@@ -433,7 +457,7 @@ def stop_orphaned_sessions(
                 remaining = _alive(proc, remaining)
             if remaining:
                 signals.append("KILL")
-                _signal(send, remaining, signal.SIGKILL, result, session["pid"])
+                _signal(send, remaining, SIGKILL, result, session["pid"])
                 wait(0.2)
                 remaining = _alive(proc, remaining)
             entry = {
