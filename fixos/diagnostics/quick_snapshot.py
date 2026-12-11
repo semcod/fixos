@@ -1095,7 +1095,7 @@ def collect_quick_snapshot(
         _write_history(history_path, history + [current_row])
 
     safe_total = sum(item["size_bytes"] for item in safe_items)
-    return {
+    snapshot = {
         "$schema": "fixos-quick-snapshot-v1",
         "generated_at": generated_at,
         "duration_ms": round((time.monotonic() - started) * 1000),
@@ -1118,3 +1118,10 @@ def collect_quick_snapshot(
             "message": "Analiza głęboka jest opcjonalna i nie jest potrzebna do szybkiego wyniku.",
         },
     }
+    try:
+        from fixos.uribus_sink import emit_snapshot_to_uribus
+
+        emit_snapshot_to_uribus(snapshot)
+    except Exception:  # noqa: BLE001 - telemetry must never break a diagnostic
+        pass
+    return snapshot
