@@ -24,6 +24,7 @@ LAZY_COMMANDS: dict[str, tuple[str, str]] = {
     "mcp": ("fixos.cli.mcp_cmd", "mcp_cmd"),
     "mesh": ("fixos.cli.mesh_cmd", "mesh"),
     "orchestrate": ("fixos.cli.orchestrate_cmd", "orchestrate"),
+    "orphans": ("fixos.cli.orphans_cmd", "orphans"),
     "printers": ("fixos.cli.printers_cmd", "printers"),
     "profile": ("fixos.cli.profile_cmd", "profile"),
     "projects": ("fixos.cli.projects_cmd", "projects_cmd"),

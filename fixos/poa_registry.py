@@ -705,6 +705,11 @@ NON_EXPOSED_CAPABILITIES: tuple[NonExposedCapability, ...] = (
         "Interactive multi-step repair graph executor requiring operator confirmation.",
     ),
     NonExposedCapability(
+        "cli:orphans",
+        "hitl_mutation",
+        "Stops leaked desktop sessions only on an explicit --stop request; the default scan is read-only.",
+    ),
+    NonExposedCapability(
         "cli:profile",
         "command_group",
         "Click command group container; profile list and profile show are registered individually.",
