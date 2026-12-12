@@ -1,0 +1,106 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-219",
+  "summary": "Defer optional maintenance under measured host pressure",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-219/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/host_optimization.py",
+    "tests/unit/test_host_optimization.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "363a3ef12fb30031c5f063e87a30d3e94f3e131c",
+    "targetBranch": "main",
+    "outcome": "Pressure-based start admission for an explicitly enrolled systemd oneshot, with a loopback PortalHub card and UriBus evidence.",
+    "nonGoals": [
+      "Changing runtime priorities or stopping existing application, CI, or user sessions.",
+      "Using OQLLM advice as authority to modify the host."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 2,
+      "maxRuntimeDependencies": 2
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use fresh HostGuard PSI in the FixOS gate, track a finite deferral and cache advisory output independently.",
+      "components": [
+        {
+          "name": "host-optimization",
+          "paths": [
+            "fixos/host_optimization.py",
+            "tests/unit/test_host_optimization.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Explicit gate and plan commands in fixos.host_optimization",
+        "Loopback optimization report and CoTutorial JSON"
+      ],
+      "dataChanges": [
+        {
+          "kind": "component-local-state",
+          "component": "host-optimization",
+          "description": "Atomic last admission and UriBus advisory receipts."
+        }
+      ],
+      "ui": {
+        "impact": "multi-state",
+        "states": [
+          "empty",
+          "success"
+        ],
+        "evidence": [
+          "Check the local dashboard with and without a recent advisory sample."
+        ]
+      },
+      "rollback": "Remove the optimization ExecCondition drop-in from the optional oneshot and reload the user manager."
+    },
+    "runtimeDependencies": [
+      "HostGuard maintenance-pressure module",
+      "OQLLM UriBus advisory module"
+    ],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/unit/test_host_optimization.py"
+        ],
+        "evidence": "Regression checks for sustained pressure and bounded deferral."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "curl -fsS http://127.0.0.1:18890/api/optimization",
+          "cotutorial verify"
+        ],
+        "evidence": "Local dashboard and CoTutorial read probe."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q tests/unit/test_host_optimization.py"
+        ],
+        "evidence": "Regression checks for incomplete or stale evidence."
+      }
+    ]
+  }
+}
