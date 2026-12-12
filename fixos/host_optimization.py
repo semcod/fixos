@@ -116,7 +116,9 @@ def _publish(port: int, planned: dict) -> bool:
     # This producer is separate from the FixOS host breaker.
     host = re.sub(r"[^a-z0-9._-]+", "-", socket.gethostname().lower()).strip("-") or "local"
     status = planned["status"]
-    uid = f"fixos-maintenance-{host}-{int(planned['observedAt']) // 300}"
+    signals = planned["signals"]
+    fingerprint = "-".join((status, *signals))
+    uid = f"fixos-maintenance-{host}-{int(planned['observedAt']) // 300}-{fingerprint}"
     request = {
         "uri": "proc://uribus/eval/record", "tenant": "default", "idempotency_key": uid,
         "arguments": {
@@ -124,7 +126,7 @@ def _publish(port: int, planned: dict) -> bool:
             "outcome": "succeeded", "executor": "service:fixos", "duration_ms": 0.0,
             "progress_delta": 0, "state_clean": True,
             "reason_code": "FIXOS_MAINTENANCE_" + status.upper().replace("-", "_"),
-            "detail": "signals=" + (",".join(planned["signals"]) or "none"),
+            "detail": "signals=" + (",".join(signals) or "none"),
         },
     }
     connection = HTTPConnection(BUS_HOST, port, timeout=1.0)

@@ -45,3 +45,33 @@ def test_missing_evidence_and_unavailable_advisory_do_not_hold_work(tmp_path, mo
     assert report["plan"]["status"] == "allow-unknown"
     assert report["uriBus"]["oqllm"]["verdict"] == "unknown"
     assert report["lastGate"] is None
+
+
+def test_uribus_idempotency_groups_repeats_and_preserves_a_changed_decision(monkeypatch):
+    import json
+    from io import BytesIO
+
+    requests = []
+
+    class Response(BytesIO):
+        status = 200
+
+    class Connection:
+        def __init__(self, host, port, timeout):
+            assert host == "127.0.0.1"
+
+        def request(self, method, path, body, headers):
+            requests.append(json.loads(body))
+
+        def getresponse(self):
+            return Response(b'{"ok": true}')
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(optimization, "HTTPConnection", Connection)
+    for status, signals, stamp in (("allow", [], 1000), ("allow", [], 1015), ("defer", ["ioFull"], 1016)):
+        assert optimization._publish(18799, {"observedAt": stamp, "signals": signals, "status": status})
+    keys = [body["idempotency_key"] for body in requests]
+    assert keys[0] == keys[1]
+    assert keys[1] != keys[2]
