@@ -19,7 +19,7 @@
       "artifacts": [
         {
           "target": ".governance/manifest.json",
-          "sha256": "786f7ed499e4e6b5ca853d327153926e12d12df6974b41b571d1b5bda6ee56e5"
+          "sha256": "7c0c964ae0e45ba20867dc230bb83ab5226a902679652f78a66f16ea260238f0"
         },
         {
           "target": ".governance/standard-packs.json",
@@ -103,7 +103,7 @@
       "artifacts": [
         {
           "target": ".governance/manifest.json",
-          "sha256": "786f7ed499e4e6b5ca853d327153926e12d12df6974b41b571d1b5bda6ee56e5"
+          "sha256": "7c0c964ae0e45ba20867dc230bb83ab5226a902679652f78a66f16ea260238f0"
         },
         {
           "target": ".governance/standard-packs.json",
@@ -162,7 +162,7 @@
       "artifacts": [
         {
           "target": ".governance/manifest.json",
-          "sha256": "786f7ed499e4e6b5ca853d327153926e12d12df6974b41b571d1b5bda6ee56e5"
+          "sha256": "7c0c964ae0e45ba20867dc230bb83ab5226a902679652f78a66f16ea260238f0"
         },
         {
           "target": ".governance/standard-packs.json",
@@ -206,7 +206,7 @@
       "artifacts": [
         {
           "target": ".governance/manifest.json",
-          "sha256": "786f7ed499e4e6b5ca853d327153926e12d12df6974b41b571d1b5bda6ee56e5"
+          "sha256": "7c0c964ae0e45ba20867dc230bb83ab5226a902679652f78a66f16ea260238f0"
         },
         {
           "target": ".governance/standard-packs.json",
@@ -265,7 +265,7 @@
       "artifacts": [
         {
           "target": ".governance/manifest.json",
-          "sha256": "786f7ed499e4e6b5ca853d327153926e12d12df6974b41b571d1b5bda6ee56e5"
+          "sha256": "7c0c964ae0e45ba20867dc230bb83ab5226a902679652f78a66f16ea260238f0"
         },
         {
           "target": ".governance/standard-packs.json",
@@ -304,7 +304,7 @@
       "artifacts": [
         {
           "target": ".governance/manifest.json",
-          "sha256": "786f7ed499e4e6b5ca853d327153926e12d12df6974b41b571d1b5bda6ee56e5"
+          "sha256": "7c0c964ae0e45ba20867dc230bb83ab5226a902679652f78a66f16ea260238f0"
         },
         {
           "target": ".governance/standard-packs.json",
@@ -348,7 +348,7 @@
       "artifacts": [
         {
           "target": ".governance/manifest.json",
-          "sha256": "786f7ed499e4e6b5ca853d327153926e12d12df6974b41b571d1b5bda6ee56e5"
+          "sha256": "7c0c964ae0e45ba20867dc230bb83ab5226a902679652f78a66f16ea260238f0"
         },
         {
           "target": ".governance/standard-packs.json",
