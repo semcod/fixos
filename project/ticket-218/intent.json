@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-218",
+  "summary": "Keep the orphaned session scan portable outside Linux",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-218/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/orphaned_sessions.py",
+    "tests/unit/test_orphaned_sessions.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "5586fd9e45efbb364121d21eb5ed4441d0b52251",
+    "outcome": "The orphaned-session scan and its tests run on Windows and under a root runner, so the four platform jobs that were red after the merge of #278 pass.",
+    "complexity": "S",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Changing the detection rules or the stop behaviour.",
+      "Registering the capability again: cli:orphans already exists in the registry.",
+      "Touching fixos anomalies."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Read the page size, the clock ticks and the owner uid through helpers with documented fallbacks and take the signal numbers from module constants that exist on every platform. The other-user test compares a uid that differs from the runner.",
+      "components": [
+        {
+          "name": "orphans-portability",
+          "paths": [
+            "fixos/diagnostics/orphaned_sessions.py",
+            "tests/unit/test_orphaned_sessions.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-218 commit; the merged feature keeps working on Linux."
+    },
+    "validation": [
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m ruff check fixos/diagnostics/orphaned_sessions.py tests/unit/test_orphaned_sessions.py",
+          "python -m pytest tests/unit/test_orphaned_sessions.py tests/unit/test_host_anomalies_process_only.py tests/unit/test_host_anomalies.py"
+        ],
+        "evidence": "ruff reports no finding and 44 tests pass."
+      }
+    ]
+  }
+}
