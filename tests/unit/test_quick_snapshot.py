@@ -441,3 +441,59 @@ def test_disk_critical_alert_on_multi_tb_filesystem_when_nearly_exhausted():
     assert len(disk_alerts) == 1
     assert disk_alerts[0]["severity"] == "critical"
 
+
+
+def test_over_commit_is_a_critical_freeze_risk():
+    resources = _resources()
+    resources["commit"] = {
+        "percent": 179.0,
+        "limit_bytes": 10 * 1024**3,
+        "committed_bytes": 18 * 1024**3,
+    }
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    commit_alerts = [a for a in alerts if a["resource"] == "commit"]
+    assert len(commit_alerts) == 1
+    assert commit_alerts[0]["severity"] == "critical"
+    assert "179%" in commit_alerts[0]["message"]
+
+
+def test_commit_above_warning_is_not_yet_critical():
+    resources = _resources()
+    resources["commit"] = {"percent": 95.0, "limit_bytes": 10, "committed_bytes": 9}
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    commit_alerts = [a for a in alerts if a["resource"] == "commit"]
+    assert [a["severity"] for a in commit_alerts] == ["warning"]
+
+
+def test_memory_pressure_full_is_critical_above_ten_percent():
+    resources = _resources()
+    resources["pressure"] = {
+        "memory_full_avg10": 62.0,
+        "memory_some_avg10": 70.0,
+        "io_full_avg10": 1.0,
+    }
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    pressure_alerts = [a for a in alerts if a["resource"] == "pressure"]
+    assert len(pressure_alerts) == 1
+    assert pressure_alerts[0]["severity"] == "critical"
+
+
+def test_unmeasured_commit_and_pressure_do_not_invent_alerts():
+    alerts = quick_snapshot._alerts(
+        _resources(), {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    assert not [a for a in alerts if a["resource"] in {"commit", "pressure"}]
+
+
+def test_resource_snapshot_reports_commit_and_pressure_keys(monkeypatch):
+    monkeypatch.setattr(quick_snapshot, "_read_commit", lambda total, swap: {"percent": 120.0})
+    monkeypatch.setattr(quick_snapshot, "_read_pressure_avg10", lambda resource, kind="full": 12.0)
+    resources = quick_snapshot._resource_snapshot()
+    assert resources["commit"]["percent"] == 120.0
+    assert resources["pressure"]["memory_full_avg10"] == 12.0
