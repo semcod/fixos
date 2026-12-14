@@ -2,15 +2,18 @@
 Quickfix command for fixOS CLI - heuristic fixes without LLM
 """
 
-import click
 import subprocess
+
+import click
+
 from fixos.plugins.base import Severity
 
 
 @click.command("quickfix")
 @click.option("--dry-run", is_flag=True, default=False, help="Symuluj bez wykonania")
+@click.option("--yes", "-y", is_flag=True, default=False, help="Wykonaj znalezione naprawy bez potwierdzania")
 @click.option("--modules", "-m", default=None, help="Moduły: audio,disk,security,...")
-def quickfix(dry_run, modules) -> None:
+def quickfix(dry_run, yes, modules) -> None:
     """
     Natychmiastowe naprawy bez API — baza znanych bugów.
 
@@ -62,7 +65,7 @@ def quickfix(dry_run, modules) -> None:
                     click.echo(click.style("    [DRY-RUN] — pominięto", fg="yellow"))
                 else:
                     if finding.severity in (Severity.CRITICAL, Severity.WARNING):
-                        if click.confirm("    Wykonać?"):
+                        if yes or click.confirm("    Wykonać?"):
                             try:
                                 proc = _run_quickfix_command(finding.command)
                                 if proc.returncode == 0:

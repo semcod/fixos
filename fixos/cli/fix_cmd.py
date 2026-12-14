@@ -441,6 +441,13 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
     help="Ogranicz rozmiar logów systemd journald (vacuum)",
 )
 @click.option(
+    "--syslog/--no-syslog",
+    "clean_syslog",
+    default=False,
+    show_default=True,
+    help="Usuń stare rotacje sysloga (/var/log/syslog.[0-9]*) przez sudo -n",
+)
+@click.option(
     "--services/--no-services",
     "clean_services",
     default=False,
@@ -515,6 +522,7 @@ def auto_cmd(
     clean_docker_build_cache,
     free_gb,
     clean_journal,
+    clean_syslog,
     clean_services,
     triage_on_pressure,
     state_retention_on_pressure,
@@ -561,6 +569,7 @@ def auto_cmd(
         _cleanup_jetbrains,
         _cleanup_journal,
         _cleanup_snap_old,
+        _cleanup_syslog,
         _cleanup_thumbnails,
         _cleanup_tmp,
         _cleanup_trash,
@@ -802,6 +811,24 @@ def auto_cmd(
                     yes=yes,
                 )
                 steps_executed.append("journal")
+                refresh_free_bytes()
+
+            if clean_syslog and needs_cleanup():
+                if not json_output:
+                    click.echo(
+                        click.style(
+                            "\n[+] Czyszczenie starych rotacji sysloga...",
+                            fg="cyan",
+                            bold=True,
+                        )
+                    )
+                _cleanup_syslog(
+                    json_output=False,
+                    dry_run=dry_run,
+                    list_only=False,
+                    yes=yes,
+                )
+                steps_executed.append("syslog")
                 refresh_free_bytes()
 
             if clean_trash and needs_cleanup():
