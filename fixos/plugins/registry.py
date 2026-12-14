@@ -36,6 +36,7 @@ class PluginRegistry:
         """Rejestracja wbudowanych pluginów."""
         from fixos.plugins.builtin import (
             audio,
+            autonomy,
             disk,
             dns,
             hardware,
@@ -48,6 +49,7 @@ class PluginRegistry:
 
         for module in [
             audio,
+            autonomy,
             hardware,
             security,
             resources,

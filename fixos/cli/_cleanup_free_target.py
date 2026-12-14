@@ -361,20 +361,177 @@ def run_free_target_ladder(
     return report
 
 
-def print_privileged_hints(goal_gb: float, report: LadderReport) -> None:
+def sudo_noninteractive_available(timeout: float = 5.0) -> bool:
+    """Return True when passwordless `sudo -n true` succeeds on this host."""
+    try:
+        proc = subprocess.run(
+            ["sudo", "-n", "true"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def journal_vacuum_tier(
+    size: str = "500M",
+    *,
+    dry_run: bool = False,
+    interactive: bool = False,
+) -> TierResult:
+    """Vacuum systemd journal to ``size`` as a privileged free-target tier."""
+    from fixos.cli._cleanup_space import (
+        _journal_usage_bytes,
+        _run_cmd,
+        _size_bytes,
+    )
+
+    try:
+        usage = _run_cmd(["journalctl", "--disk-usage"])
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return TierResult("journal-vacuum", attempted=False, skipped_reason=str(exc)[:200])
+    if usage.returncode != 0:
+        return TierResult(
+            "journal-vacuum",
+            attempted=False,
+            skipped_reason="journalctl niedostępny",
+        )
+    current = _journal_usage_bytes(usage.stdout or "")
+    target = _size_bytes(size)
+    if current is not None and target is not None and current <= target:
+        return TierResult("journal-vacuum", attempted=True, note=f"już <= {size}")
+    cmd = [*([ "sudo" ] if interactive else ["sudo", "-n"]), "journalctl", f"--vacuum-size={size}"]
+    if dry_run:
+        return TierResult("journal-vacuum", attempted=True, note=f"symulacja: {' '.join(cmd)}")
+    try:
+        res = _run_cmd(cmd, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return TierResult("journal-vacuum", attempted=False, skipped_reason=str(exc)[:200])
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout or "sudo/journalctl error").strip()[:200]
+        return TierResult("journal-vacuum", attempted=False, skipped_reason=detail)
+    return TierResult("journal-vacuum", attempted=True)
+
+
+def snap_old_tier(
+    *,
+    dry_run: bool = False,
+    interactive: bool = False,
+    retain: int = 2,
+) -> TierResult:
+    """Cap `refresh.retain` and remove disabled snap revisions cleanly."""
+    from fixos.cli._cleanup_space import (
+        _ensure_snap_refresh_retain,
+        _run_cmd,
+        _snap_disabled_revisions,
+        _with_sudo_mode,
+    )
+
+    retain_ok, retain_detail = _ensure_snap_refresh_retain(
+        target=retain, dry_run=dry_run, yes=not interactive
+    )
+    candidates = _snap_disabled_revisions()
+    if candidates is None and not retain_ok:
+        return TierResult(
+            "snap-old",
+            attempted=False,
+            skipped_reason=retain_detail or "snap niedostępny",
+        )
+    if not candidates:
+        note = retain_detail if retain_ok else "brak wyłączonych rewizji"
+        return TierResult("snap-old", attempted=True, note=note)
+    if dry_run:
+        return TierResult(
+            "snap-old",
+            attempted=True,
+            note=f"symulacja: {len(candidates)} wyłączonych rewizji",
+        )
+    failures: list[str] = []
+    for item in candidates:
+        cmd = _with_sudo_mode(item["command"], noninteractive=not interactive)
+        try:
+            res = _run_cmd(cmd, timeout=300)
+            if res.returncode != 0:
+                failures.append((res.stderr or res.stdout or "błąd").strip()[:120])
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            failures.append(str(exc)[:120])
+    if len(failures) == len(candidates):
+        return TierResult("snap-old", attempted=False, skipped_reason=failures[0])
+    return TierResult("snap-old", attempted=True)
+
+
+def syslog_rotations_tier(
+    *,
+    dry_run: bool = False,
+    interactive: bool = False,
+    log_dir: Path = Path("/var/log"),
+) -> TierResult:
+    """Remove rotated `/var/log/syslog.<N>*` files when space goal is unmet."""
+    from fixos.cli._cleanup_space import _run_cmd, _syslog_rotation_candidates
+
+    candidates = _syslog_rotation_candidates(log_dir=log_dir)
+    if not candidates:
+        return TierResult("syslog-rotations", attempted=True, note="brak starych rotacji")
+    sudo = ["sudo"] if interactive else ["sudo", "-n"]
+    paths = [str(item["path"]) for item in candidates]
+    if dry_run:
+        return TierResult(
+            "syslog-rotations",
+            attempted=True,
+            note=f"symulacja: {len(paths)} plików",
+        )
+    try:
+        res = _run_cmd([*sudo, "rm", "-f", "--", *paths], timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return TierResult("syslog-rotations", attempted=False, skipped_reason=str(exc)[:200])
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout or "sudo/rm error").strip()[:200]
+        return TierResult("syslog-rotations", attempted=False, skipped_reason=detail)
+    return TierResult("syslog-rotations", attempted=True)
+
+
+def print_privileged_hints(
+    goal_gb: float,
+    report: LadderReport,
+    attempted_privileged: Iterable[str] = (),
+) -> None:
     """Print exact next steps needing privileges when the goal is unmet."""
     if report.goal_reached:
         return
+    attempted_set = set(attempted_privileged)
+    hints: list[tuple[str, list[str]]] = [
+        (
+            "snap-old",
+            [
+                "  sudo snap set system refresh.retain=2   # ogranicz przyszłe rewizje",
+                "  snap list --all | awk '/disabled/{print $1, $3}' | "
+                'while read n r; do sudo snap remove "$n" --revision="$r"; done',
+            ],
+        ),
+        (
+            "journal-vacuum",
+            ["  sudo journalctl --vacuum-size=500M      # przycięcie dziennika"],
+        ),
+        (
+            "syslog-rotations",
+            ["  sudo rm /var/log/syslog.[0-9].gz        # stare rotacje sysloga"],
+        ),
+    ]
+    remaining = [line for tier_name, lines in hints if tier_name not in attempted_set for line in lines]
     gap_gb = (report.goal_bytes - report.ended_free_bytes) / 1024**3
     print()
+    if not remaining:
+        print(
+            f"Brakuje ~{gap_gb:.1f} GB do celu {goal_gb:.1f} GB; "
+            "pule uprzywilejowane (journal, snap, syslog) zostały już sprawdzone."
+        )
+        return
     print(
         f"Brakuje ~{gap_gb:.1f} GB do celu {goal_gb:.1f} GB. "
-        "Kolejne pule wymagają uprawnień — wykonaj ręcznie:"
+        "Kolejne pule wymagają uprawnień — wykonaj ręcznie lub użyj `--privileged`:"
     )
-    print("  sudo snap set system refresh.retain=2   # ogranicz przyszłe rewizje")
-    print(
-        "  snap list --all | awk '/disabled/{print $1, $3}' | "
-        'while read n r; do sudo snap remove "$n" --revision="$r"; done'
-    )
-    print("  sudo journalctl --vacuum-size=500M      # przycięcie dziennika")
-    print("  sudo rm /var/log/syslog.[0-9].gz        # stare rotacje sysloga")
+    for line in remaining:
+        print(line)

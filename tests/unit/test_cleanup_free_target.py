@@ -338,7 +338,7 @@ def test_free_target_ladder_preserves_releases_and_continues_cache_tiers(monkeyp
             pass
 
         def get_cleanup_plan(self, **_kwargs):
-            return {}
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
 
     monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", EmptyScanner)
     monkeypatch.setattr(cleanup_cmd, "_execute_yes_cleanup", lambda *_a, **_k: None)
@@ -432,7 +432,7 @@ def test_free_target_ladder_runs_7d_state_and_unused_projects_tiers(monkeypatch,
             pass
 
         def get_cleanup_plan(self, **_kwargs):
-            return {}
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
 
     monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", EmptyScanner)
     monkeypatch.setattr(cleanup_cmd, "_execute_yes_cleanup", lambda *_a, **_k: None)
@@ -485,3 +485,156 @@ def test_threshold_gb_keeps_per_service_semantics(monkeypatch):
     )
     assert result.exit_code == 0, result.output
     assert seen["threshold_mb"] == 2048
+
+
+def test_syslog_rotation_candidates_and_cleanup_yes(monkeypatch, tmp_path):
+    import fixos.cli._cleanup_space as space
+
+    (tmp_path / "syslog").write_text("active log", encoding="utf-8")
+    (tmp_path / "syslog.1").write_bytes(b"a" * 100)
+    (tmp_path / "syslog.2.gz").write_bytes(b"b" * 200)
+    (tmp_path / "syslog.link.gz").symlink_to(tmp_path / "syslog.2.gz")
+
+    candidates = space._syslog_rotation_candidates(log_dir=tmp_path)
+    assert [c["description"] for c in candidates] == ["syslog.1", "syslog.2.gz"]
+
+    seen_cmds = []
+
+    def fake_run_cmd(cmd, timeout=60):
+        seen_cmds.append(cmd)
+        return type("Res", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(space, "_run_cmd", fake_run_cmd)
+    space._cleanup_syslog(False, False, False, True, log_dir=tmp_path)
+    assert seen_cmds == [
+        ["sudo", "-n", "rm", "-f", "--", str(tmp_path / "syslog.1"), str(tmp_path / "syslog.2.gz")]
+    ]
+
+
+def test_snap_old_uses_sudo_noninteractive_with_yes(monkeypatch):
+    import fixos.cli._cleanup_space as space
+
+    monkeypatch.setattr(
+        space,
+        "_snap_disabled_revisions",
+        lambda: [
+            {
+                "description": "firefox (rewizja 123)",
+                "note": "v1",
+                "size_bytes": 1000,
+                "command": ["sudo", "snap", "remove", "firefox", "--revision", "123"],
+            }
+        ],
+    )
+    seen_cmds = []
+    monkeypatch.setattr(
+        space,
+        "_run_cmd",
+        lambda cmd, timeout=300: seen_cmds.append(cmd)
+        or type("Res", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+    )
+
+    space._cleanup_snap_old(False, False, False, True)
+    assert seen_cmds == [["sudo", "-n", "snap", "remove", "firefox", "--revision", "123"]]
+
+
+def test_free_gb_yes_runs_privileged_tiers_when_sudo_n_available(monkeypatch, tmp_path):
+    import fixos.cli._cleanup_free_target as target
+    import fixos.cli._cleanup_space as space
+    from fixos.diagnostics import state_retention
+
+    class EmptyScanner:
+        def __init__(self, **_kwargs):
+            pass
+
+        def get_cleanup_plan(self, **_kwargs):
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
+
+    monkeypatch.setattr(target, "free_bytes", lambda *_: 0)
+    monkeypatch.setattr(target, "sudo_noninteractive_available", lambda: True)
+    monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", EmptyScanner)
+    monkeypatch.setattr(space, "_scan_tmp", lambda **kwargs: [])
+    monkeypatch.setattr(state_retention, "scan_state_retention", lambda *_a, **_k: [])
+    monkeypatch.setattr(space, "_scan_unused_projects", lambda **kwargs: [])
+    monkeypatch.setattr(cleanup_cmd, "find_stale_release_caches", lambda: ([], []))
+    monkeypatch.setattr(cleanup_cmd, "docker_prune_dangling", lambda: TierResult("docker-dangling"))
+    monkeypatch.setattr(
+        cleanup_cmd, "docker_remove_unused_old_images", lambda **_: TierResult("docker-unused-images")
+    )
+
+    called = []
+    monkeypatch.setattr(
+        target,
+        "journal_vacuum_tier",
+        lambda **kw: called.append(("journal", kw)) or TierResult("journal-vacuum", attempted=True),
+    )
+    monkeypatch.setattr(
+        target,
+        "snap_old_tier",
+        lambda **kw: called.append(("snap", kw)) or TierResult("snap-old", attempted=True),
+    )
+    monkeypatch.setattr(
+        target,
+        "syslog_rotations_tier",
+        lambda **kw: called.append(("syslog", kw)) or TierResult("syslog-rotations", attempted=True),
+    )
+
+    res = CliRunner().invoke(cleanup_cmd.cleanup_services, ["--free-gb", "10", "--yes", "--json"])
+    assert res.exit_code == 0, res.output
+    report = json.loads(res.stdout)
+    names = [t["name"] for t in report["tiers"]]
+    assert names[-3:] == ["journal-vacuum", "snap-old", "syslog-rotations"]
+    assert all(kw["interactive"] is False for _, kw in called)
+    assert "zostały już sprawdzone" in res.stderr
+
+    called.clear()
+    res_no_priv = CliRunner().invoke(
+        cleanup_cmd.cleanup_services,
+        ["--free-gb", "10", "--yes", "--no-privileged", "--json"],
+    )
+    assert res_no_priv.exit_code == 0, res_no_priv.output
+    assert len(json.loads(res_no_priv.stdout)["tiers"]) == 7
+    assert called == []
+
+
+def test_syslog_cli_flag_dispatches_cleanup_syslog(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        cleanup_cmd,
+        "_cleanup_syslog",
+        lambda j, d, lst, y: seen.append((j, d, lst, y)),
+    )
+    res = CliRunner().invoke(cleanup_cmd.cleanup_services, ["--syslog", "--yes"])
+    assert res.exit_code == 0, res.output
+    assert seen == [(False, False, False, True)]
+
+
+def test_privileged_ladder_tier_helpers(monkeypatch, tmp_path):
+    import fixos.cli._cleanup_free_target as target
+    import fixos.cli._cleanup_space as space
+
+    cmds = []
+
+    def fake_run_cmd(cmd, timeout=300):
+        cmds.append(cmd)
+        if cmd[:3] == ["journalctl", "--disk-usage"]:
+            return type("R", (), {"returncode": 0, "stdout": "Archived and active journals take up 1.5G in the file system.", "stderr": ""})()
+        if cmd[:3] == ["snap", "get", "system"]:
+            return type("R", (), {"returncode": 0, "stdout": "3\n", "stderr": ""})()
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(space, "_run_cmd", fake_run_cmd)
+    monkeypatch.setattr(
+        space,
+        "_snap_disabled_revisions",
+        lambda: [{"description": "core (rewizja 1)", "note": "v1", "size_bytes": 1, "command": ["sudo", "snap", "remove", "core", "--revision", "1"]}],
+    )
+    (tmp_path / "syslog.2.gz").write_bytes(b"z" * 16)
+
+    assert target.journal_vacuum_tier(dry_run=False, interactive=False).attempted is True
+    assert target.snap_old_tier(dry_run=False, interactive=False).attempted is True
+    assert target.syslog_rotations_tier(dry_run=False, interactive=False, log_dir=tmp_path).attempted is True
+    assert ["sudo", "-n", "journalctl", "--vacuum-size=500M"] in cmds
+    assert ["sudo", "-n", "snap", "set", "system", "refresh.retain=2"] in cmds
+    assert ["sudo", "-n", "snap", "remove", "core", "--revision", "1"] in cmds
+    assert ["sudo", "-n", "rm", "-f", "--", str(tmp_path / "syslog.2.gz")] in cmds

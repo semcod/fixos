@@ -39,6 +39,7 @@ from fixos.cli._cleanup_space import (
     _cleanup_projects_old,
     _cleanup_snap_old,
     _cleanup_state_old,
+    _cleanup_syslog,
     _cleanup_thumbnails,
     _cleanup_tmp,
     _cleanup_trash,
@@ -1664,8 +1665,12 @@ def _run_free_target_mode(
     json_output: bool,
     dry_run: bool,
     days: float | None,
+    *,
+    yes: bool = False,
+    privileged: bool | None = None,
 ) -> None:
     """Reclaim disk space in a bounded ladder until ``goal_gb`` is free."""
+    import fixos.cli._cleanup_free_target as _free_target
     from fixos.cli._cleanup_free_target import DEFAULT_DOCKER_IMAGE_MIN_DAYS
 
     def _echo(message: str) -> None:
@@ -1748,6 +1753,23 @@ def _run_free_target_mode(
             "docker-unused-images",
         ),
     ]
+    passwordless_sudo = _free_target.sudo_noninteractive_available() if (privileged is True or (privileged is None and yes)) else False
+    include_privileged = privileged is True or (privileged is None and yes and passwordless_sudo)
+    if include_privileged:
+        interactive = (not yes) and (not passwordless_sudo)
+        tiers.extend(
+            [
+                lambda: _free_target.journal_vacuum_tier(
+                    dry_run=dry_run, interactive=interactive
+                ),
+                lambda: _free_target.snap_old_tier(
+                    dry_run=dry_run, interactive=interactive
+                ),
+                lambda: _free_target.syslog_rotations_tier(
+                    dry_run=dry_run, interactive=interactive
+                ),
+            ]
+        )
     _echo(
         click.style(
             f"Cel: {goal_gb:.1f} GB wolnego miejsca — schodzę po bezpiecznych szczeblach.",
@@ -1785,7 +1807,16 @@ def _run_free_target_mode(
                     bold=True,
                 )
             )
-            print_privileged_hints(goal_gb, report)
+            attempted_priv = {
+                tier.name
+                for tier in report.tiers
+                if tier.name in {"journal-vacuum", "snap-old", "syslog-rotations"}
+                and tier.attempted
+            }
+            if attempted_priv:
+                print_privileged_hints(goal_gb, report, attempted_priv)
+            else:
+                print_privileged_hints(goal_gb, report)
     if json_output:
         import json
 
@@ -2044,6 +2075,13 @@ def _run_free_target_mode(
     ),
 )
 @click.option(
+    "--syslog",
+    "syslog_cleanup",
+    is_flag=True,
+    default=False,
+    help="Usuń stare rotacje sysloga (/var/log/syslog.[0-9]*) przez sudo",
+)
+@click.option(
     "--user-cache",
     "user_cache",
     is_flag=True,
@@ -2194,6 +2232,15 @@ def _run_free_target_mode(
     help="Bez pytań — wykonaj wszystkie bezpieczne pozycje (SSH/cron/CI)",
 )
 @click.option(
+    "--privileged/--no-privileged",
+    "privileged",
+    default=None,
+    help=(
+        "Dla --free-gb: uruchamiaj także pule uprzywilejowane "
+        "(journalctl, snap, syslog) przez sudo -n, gdy cel nie został osiągnięty"
+    ),
+)
+@click.option(
     "--full",
     "-f",
     "full_analysis",
@@ -2222,6 +2269,7 @@ def cleanup_services(
     match,
     snap_old,
     journal_cleanup,
+    syslog_cleanup,
     user_cache,
     jetbrains,
     libvirt,
@@ -2241,6 +2289,7 @@ def cleanup_services(
     list_only,
     yes,
     free_gb,
+    privileged,
     full_analysis,
     artifacts_paths=(),
     artifacts_min_age_days=None,
@@ -2332,6 +2381,7 @@ def cleanup_services(
         match=match,
         snap_old=snap_old,
         journal_cleanup=journal_cleanup,
+        syslog_cleanup=syslog_cleanup,
         user_cache=user_cache,
         jetbrains=jetbrains,
         libvirt=libvirt,
@@ -2351,6 +2401,7 @@ def cleanup_services(
         list_only=list_only,
         yes=yes,
         free_gb=free_gb,
+        privileged=privileged,
         full_analysis=full_analysis,
         artifacts_paths=tuple(artifacts_paths),
         artifacts_min_age_days=artifacts_min_age_days,
@@ -2372,6 +2423,7 @@ def _dispatch_space_action(req: CleanupCliRequest, route: CleanupRouteDecision) 
     handlers = {
         "snap-old": _cleanup_snap_old,
         "journal": _cleanup_journal,
+        "syslog": _cleanup_syslog,
         "user-cache": _cleanup_user_cache,
         "jetbrains": _cleanup_jetbrains,
         "libvirt": _cleanup_libvirt,
@@ -2495,12 +2547,17 @@ def _dispatch_cleanup_route(req: CleanupCliRequest, route: CleanupRouteDecision)
             path=req.projects_path,
         )
     elif route.kind == "free_target":
+        free_target_kwargs: dict[str, object] = {}
+        if req.yes or req.privileged is not None:
+            free_target_kwargs["yes"] = req.yes
+            free_target_kwargs["privileged"] = req.privileged
         _run_free_target_mode(
             goal_gb=float(req.free_gb or 0.0),
             threshold_mb=route.threshold_mb,
             json_output=req.json_output,
             dry_run=req.dry_run,
             days=eff,
+            **free_target_kwargs,
         )
     elif route.kind == "orphan_pins":
         _manage_orphan_pins(
