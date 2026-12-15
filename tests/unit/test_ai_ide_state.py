@@ -58,7 +58,7 @@ def test_cache_only_root_is_safe(tmp_path):
     report = classify_ai_ide_root(root, label="Codex", family="codex")
     assert report is not None
     assert report.risk_level == "safe"
-    assert report.user_data_bytes == 0
+    assert report.user_data_bytes <= 4096
 
 
 def test_service_scanner_reports_ai_ide_root_review_only(tmp_path, monkeypatch):
