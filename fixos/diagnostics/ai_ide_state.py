@@ -98,7 +98,7 @@ class AiIdeStateReport:
 
     @property
     def risk_level(self) -> str:
-        if self.cache_bytes > 0 and self.user_data_bytes == 0:
+        if self.cache_bytes > 0 and not self.user_data_paths:
             return "safe"
         return "review"
 

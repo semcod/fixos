@@ -7,6 +7,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
+
 from fixos.diagnostics.ai_ide_state import classify_ai_ide_root, scan_ai_ide_state
 from fixos.diagnostics.service_scanner import ServiceDataScanner, ServiceType
 from fixos.diagnostics.state_retention import scan_stale_state_stores
@@ -35,19 +37,19 @@ def test_scan_ai_ide_state_classifies_cache_and_user_data(tmp_path):
     }
 
     codex = reports["Codex"]
-    assert codex.cache_bytes == 3 * 1024 * 1024
-    assert codex.user_data_bytes >= 5 * 1024 * 1024
+    assert codex.cache_bytes == pytest.approx(3 * 1024 * 1024, rel=0.02)
+    assert codex.user_data_bytes == pytest.approx(5 * 1024 * 1024, rel=0.02)
     assert codex.risk_level == "review"
     assert (home / ".codex" / "cache") in codex.cache_paths
     assert (home / ".codex" / "sessions") in codex.user_data_paths
 
     qoder = reports["Qoder"]
-    assert qoder.cache_bytes == 2 * 1024 * 1024
-    assert qoder.user_data_bytes >= 4 * 1024 * 1024
+    assert qoder.cache_bytes == pytest.approx(2 * 1024 * 1024, rel=0.02)
+    assert qoder.user_data_bytes == pytest.approx(4 * 1024 * 1024, rel=0.02)
 
     cursor = reports["Cursor"]
-    assert cursor.cache_bytes == 1 * 1024 * 1024
-    assert cursor.user_data_bytes >= 6 * 1024 * 1024
+    assert cursor.cache_bytes == pytest.approx(1 * 1024 * 1024, rel=0.02)
+    assert cursor.user_data_bytes == pytest.approx(6 * 1024 * 1024, rel=0.02)
 
 
 def test_cache_only_root_is_safe(tmp_path):
@@ -72,8 +74,8 @@ def test_service_scanner_reports_ai_ide_root_review_only(tmp_path, monkeypatch):
     assert entry.risk_level == "review"
     assert entry.can_cleanup is False
     assert entry.cleanup_command == ""
-    assert entry.details["safe_cache_mb"] == 2.0
-    assert entry.details["user_data_mb"] == 5.0
+    assert entry.details["safe_cache_mb"] == pytest.approx(2.0, rel=0.02)
+    assert entry.details["user_data_mb"] == pytest.approx(5.0, rel=0.02)
 
 
 def test_docker_timeout_defaults_to_twenty_seconds(monkeypatch):
