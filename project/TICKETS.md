@@ -215,4 +215,5 @@ This file indexes governance tickets without taking ownership of
 | **ticket-218** | [`README.md`](./ticket-218/README.md) | - | - | - | - | - |
 | **ticket-221** | [`README.md`](./ticket-221/README.md) | - | - | - | - | - |
 | **ticket-222** | [`README.md`](./ticket-222/README.md) | - | - | - | - | - |
+| **ticket-223** | [`README.md`](./ticket-223/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->

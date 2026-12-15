@@ -2562,10 +2562,13 @@ def _cleanup_state_old(
     yes: bool,
     days: int = DEFAULT_STATE_OLD_DAYS,
     roots: list[Path] | None = None,
+    stale_min_bytes: int | None = None,
 ) -> None:
     """Remove YYYY/MM/DD partitions of application state stores older than `days`."""
     from fixos.diagnostics.state_retention import (
+        DEFAULT_STALE_STORE_MIN_BYTES,
         remove_old_partitions,
+        scan_stale_state_stores,
         scan_state_retention,
     )
 
@@ -2574,6 +2577,8 @@ def _cleanup_state_old(
     except ValueError as exc:
         click.echo(click.style(f"Błąd: {exc}", fg="red"))
         return
+    minimum = DEFAULT_STALE_STORE_MIN_BYTES if stale_min_bytes is None else max(0, int(stale_min_bytes))
+    stale_stores = scan_stale_state_stores(int(days), roots=roots, min_bytes=minimum)
     candidates = [
         {
             "description": str(store.path),
@@ -2609,6 +2614,8 @@ def _cleanup_state_old(
                 for c in candidates
             ],
             "total_bytes": sum(c["size_bytes"] for c in candidates),
+            "stale_stores": [store.as_dict() for store in stale_stores],
+            "stale_total_bytes": sum(store.bytes for store in stale_stores),
         })
         return
 
@@ -2619,12 +2626,32 @@ def _cleanup_state_old(
                 fg="green",
             )
         )
-        return
+    else:
+        _display_candidates(
+            f"Magazyny stanu z partycjami dziennymi starszymi niż {days} dni:", candidates
+        )
 
-    _display_candidates(
-        f"Magazyny stanu z partycjami dziennymi starszymi niż {days} dni:", candidates
-    )
-    if list_only:
+    if stale_stores:
+        click.echo(
+            click.style(
+                f"Stare magazyny stanu bez partycji dziennych (> {days} dni, tylko przegląd):",
+                fg="cyan",
+                bold=True,
+            )
+        )
+        for store in stale_stores[:20]:
+            click.echo(
+                f"  {store.path}: {_format_bytes(store.bytes)} · {store.age_days:.0f} dni"
+            )
+        if len(stale_stores) > 20:
+            click.echo(f"  ... i {len(stale_stores) - 20} więcej")
+        click.echo(
+            click.style(
+                "  Nie usuwam ich automatycznie; wybierz świadomie poza tym trybem.",
+                fg="yellow",
+            )
+        )
+    if list_only or not candidates:
         return
 
     selected = (

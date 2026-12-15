@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-223",
+  "summary": "Wire stale state-store reporting into fixos cleanup state-old",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-223/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_space.py",
+    "tests/unit/test_state_retention.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "c239779a62a2f17a8804acf0d27d01529ae28e3d",
+    "targetBranch": "main",
+    "outcome": "Report stale non-partitioned state stores in fixos cleanup --state-old output without automatic deletion.",
+    "nonGoals": [
+      "Delete whole state stores automatically",
+      "Change date-partition retention semantics"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Call scan_stale_state_stores from _cleanup_state_old, add a review-only text section and JSON stale_stores/stale_total_bytes fields; never select them for deletion.",
+      "components": [
+        {
+          "name": "fixos-state-cli",
+          "paths": [
+            "fixos/cli/_cleanup_space.py",
+            "tests/unit/test_state_retention.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "cleanup --state-old JSON gains stale_stores fields"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_state_retention.py"
+        ],
+        "evidence": "JSON stale_stores test passes; no deletion path added."
+      }
+    ]
+  }
+}
