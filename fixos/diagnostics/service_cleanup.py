@@ -1747,6 +1747,9 @@ class ServiceCleaner:
             # games and their save data, not a cache.
             return RiskLevel.DANGEROUS.value
 
+        if service_type == ServiceType.AI_IDE_STATE:
+            return RiskLevel.REVIEW.value
+
         if service_type in (ServiceType.CURSOR, ServiceType.VSCODE):
             # The extensions directory holds real installed extensions (and
             # any local-only extension data), not a cache — reinstalling
@@ -2051,6 +2054,7 @@ class ServiceCleaner:
             # IDEs
             ServiceType.VSCODE: "VS Code extensions and cache",
             ServiceType.CURSOR: "Cursor editor cache",
+            ServiceType.AI_IDE_STATE: "AI IDE state root (cache + history/workspaces, review only)",
             ServiceType.JETBRAINS: "JetBrains caches and Local History (protected file revisions)",
             # Cloud/ML
             ServiceType.HUGGINGFACE: "HuggingFace models cache",
@@ -2109,6 +2113,7 @@ class ServiceCleaner:
             return ""
 
         protected_without_bulk_cleanup = {
+            ServiceType.AI_IDE_STATE,
             ServiceType.JETBRAINS,
             ServiceType.CONTAINERD,
             ServiceType.PODMAN,
@@ -2378,6 +2383,7 @@ class ServiceCleaner:
             # IDEs
             ServiceType.VSCODE: "code --list-extensions 2>/dev/null | wc -l && du -sh ~/.vscode/extensions 2>/dev/null",
             ServiceType.CURSOR: "du -sh ~/.cursor/extensions 2>/dev/null || du -sh ~/.config/Cursor",
+            ServiceType.AI_IDE_STATE: f"du -sh -- {path} 2>/dev/null",
             ServiceType.JETBRAINS: "find ~/.cache/JetBrains -maxdepth 1 -type d 2>/dev/null | wc -l && du -sh ~/.cache/JetBrains 2>/dev/null",
             # Cloud/ML
             ServiceType.HUGGINGFACE: "du -sh ~/.cache/huggingface 2>/dev/null && ls ~/.cache/huggingface/hub 2>/dev/null | head -10",

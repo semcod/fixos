@@ -212,3 +212,68 @@ def remove_old_partitions(store: PartitionedStore) -> tuple[int, list[str]]:
             except OSError:
                 break
     return removed, errors
+
+DEFAULT_STALE_STORE_MIN_BYTES = 512 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class StaleStateStore:
+    path: Path
+    newest_mtime: float
+    bytes: int
+    age_days: float
+
+    def as_dict(self) -> dict:
+        return {
+            "path": str(self.path),
+            "newest_mtime": self.newest_mtime,
+            "bytes": self.bytes,
+            "age_days": round(self.age_days, 1),
+        }
+
+
+def scan_stale_state_stores(
+    days: float = 14,
+    *,
+    roots: list[Path] | None = None,
+    min_bytes: int = DEFAULT_STALE_STORE_MIN_BYTES,
+    now: float | None = None,
+) -> list[StaleStateStore]:
+    """Report first-level state stores that are old and large.
+
+    Unlike ``scan_state_retention`` this does not select files for deletion.
+    It surfaces non-date-partitioned stores (agent staging directories, run
+    archives, workspace snapshots) so an operator can decide explicitly. Only
+    direct children of the configured roots are considered; symlinks and the
+    current filesystem boundary are skipped by ``measure_tree``.
+    """
+    from .native_scan import measure_tree
+
+    cutoff = (now if now is not None else time.time()) - max(1.0, float(days)) * 86400
+    minimum = max(0, int(min_bytes))
+    selected: list[StaleStateStore] = []
+    for root in roots or [Path("~/.local/state").expanduser(), Path("~/.local/share").expanduser()]:
+        if not root.is_dir() or root.is_symlink():
+            continue
+        try:
+            children = [entry for entry in root.iterdir() if entry.is_dir() and not entry.is_symlink()]
+        except OSError:
+            continue
+        for child in children:
+            try:
+                measured = measure_tree(child)
+            except (OSError, ValueError):
+                continue
+            size = int(measured.get("bytes", 0))
+            newest = float(measured.get("mtime_ns", 0)) / 1_000_000_000
+            if size >= minimum and newest and newest < cutoff:
+                selected.append(
+                    StaleStateStore(
+                        path=child,
+                        newest_mtime=newest,
+                        bytes=size,
+                        age_days=((now if now is not None else time.time()) - newest) / 86400,
+                    )
+                )
+    selected.sort(key=lambda item: item.bytes, reverse=True)
+    return selected
