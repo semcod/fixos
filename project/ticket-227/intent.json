@@ -1,0 +1,84 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-227",
+  "summary": "fix(cleanup): bound --free-gb scan with progress and cheap rungs",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-227/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_free_target.py",
+    "fixos/cli/cleanup_cmd.py",
+    "tests/unit/test_cleanup_free_target.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "8a0a52ecf06a307e94147485a741c976b6509af0",
+    "targetBranch": "main",
+    "outcome": "Bound the --free-gb cleanup ladder so cheap tiers run first, the service-data scan is time-bounded with progress output, and a slow or failing scan is reported as a skipped tier instead of hanging the command.",
+    "nonGoals": [
+      "Changing cleanup selection, thresholds or delete policy for any tier.",
+      "Removing the existing ladder report or JSON schema.",
+      "Adding runtime dependencies."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Order cheap deterministic tiers before expensive scans, run the service-data scan in a daemon thread bounded by DEFAULT_SERVICE_SCAN_TIMEOUT_SECONDS, and convert timeout or scan failure into an unattempted TierResult.",
+      "components": [
+        {
+          "name": "cleanup-free-target",
+          "paths": [
+            "fixos/cli/_cleanup_free_target.py",
+            "fixos/cli/cleanup_cmd.py",
+            "tests/unit/test_cleanup_free_target.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit; cleanup tier ordering and unbounded scan behavior return to the previous implementation."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/unit/test_cleanup_free_target.py"
+        ],
+        "evidence": "Cheap tmp, Docker and release tiers execute before the service scan, and privileged tiers precede heavy scans."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/unit/test_cleanup_free_target.py"
+        ],
+        "evidence": "A slow service scan is cut off at the configured timeout with progress output and a skipped-tier reason while later tiers still run."
+      }
+    ]
+  }
+}

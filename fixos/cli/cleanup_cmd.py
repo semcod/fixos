@@ -12,6 +12,7 @@ Sub-modules (split from the original monolith):
 
 import re
 import sys
+import threading
 from contextlib import nullcontext, redirect_stdout
 
 import click
@@ -1678,8 +1679,47 @@ def _run_free_target_mode(
             click.echo(message)
 
     def _safe_service_caches() -> TierResult:
-        scanner = ServiceDataScanner(threshold_mb=threshold_mb)
-        plan = scanner.get_cleanup_plan(selected_services=None)
+        scan_timeout = float(_free_target.DEFAULT_SERVICE_SCAN_TIMEOUT_SECONDS)
+        scan_box: dict[str, object] = {}
+
+        def _scan() -> None:
+            try:
+                scanner = ServiceDataScanner(threshold_mb=threshold_mb)
+                scan_box["scanner"] = scanner
+                scan_box["plan"] = scanner.get_cleanup_plan(selected_services=None)
+            except Exception as exc:  # noqa: BLE001 - tier failure must not abort ladder
+                scan_box["error"] = f"{type(exc).__name__}: {exc}"
+
+        _echo(f"    Skanuję bezpieczne cache usług (limit {scan_timeout:g} s)…")
+        scan_thread = threading.Thread(
+            target=_scan, name="fixos-service-scan", daemon=True
+        )
+        scan_thread.start()
+        scan_thread.join(scan_timeout)
+        if scan_thread.is_alive():
+            return TierResult(
+                "safe-service-caches",
+                attempted=False,
+                skipped_reason=(
+                    f"skan usług przekroczył limit {scan_timeout:g} s; "
+                    "pominięto ten szczebel"
+                ),
+            )
+        error = scan_box.get("error")
+        if error is not None:
+            return TierResult(
+                "safe-service-caches",
+                attempted=False,
+                skipped_reason=str(error)[:200],
+            )
+        plan = scan_box.get("plan")
+        scanner = scan_box.get("scanner")
+        if plan is None or scanner is None:
+            return TierResult(
+                "safe-service-caches",
+                attempted=False,
+                skipped_reason="skan usług nie zwrócił planu",
+            )
         _execute_yes_cleanup(plan, scanner, dry_run=dry_run)
         return TierResult("safe-service-caches")
 
@@ -1742,16 +1782,13 @@ def _run_free_target_mode(
         return _tier
 
     tiers = [
-        _safe_service_caches,
         _stale_tmp,
-        _stale_state_partitions,
-        _unused_projects,
-        _stale_release_caches,
         _docker_tier(docker_prune_dangling, "docker-dangling"),
         _docker_tier(
             lambda: docker_remove_unused_old_images(min_days=min_days),
             "docker-unused-images",
         ),
+        _stale_release_caches,
     ]
     passwordless_sudo = _free_target.sudo_noninteractive_available() if (privileged is True or (privileged is None and yes)) else False
     include_privileged = privileged is True or (privileged is None and yes and passwordless_sudo)
@@ -1770,6 +1807,13 @@ def _run_free_target_mode(
                 ),
             ]
         )
+    tiers.extend(
+        [
+            _stale_state_partitions,
+            _safe_service_caches,
+            _unused_projects,
+        ]
+    )
     _echo(
         click.style(
             f"Cel: {goal_gb:.1f} GB wolnego miejsca — schodzę po bezpiecznych szczeblach.",
