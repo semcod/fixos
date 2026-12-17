@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-231",
+  "summary": "Calibrate commit pressure critical alert under heuristic overcommit",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-231/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/quick_snapshot.py",
+    "tests/unit/test_quick_snapshot.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "693f71664642f6926a6c51c54ba8c2c32de06805",
+    "targetBranch": "main",
+    "outcome": "fixos quick reads vm.overcommit_memory and only marks over-commit critical under strict overcommit (mode=2 or unknown) or confirmed PSI/RAM pressure; heuristic overcommit without pressure is a warning.",
+    "nonGoals": [
+      "Changing memory, swap, disk or PSI thresholds.",
+      "Changing the quick snapshot schema beyond the commit overcommit mode.",
+      "Changing alert text for genuine critical pressure."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Read /proc/sys/vm/overcommit_memory in _read_commit, include overcommit_mode in the commit resource, and gate the critical commit severity on mode=2/unknown or real PSI/RAM pressure while retaining warning severity otherwise.",
+      "components": [
+        {
+          "name": "quick-commit-pressure",
+          "paths": [
+            "fixos/diagnostics/quick_snapshot.py",
+            "tests/unit/test_quick_snapshot.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit; over-commit >=100% becomes critical regardless of overcommit mode or PSI."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/unit/test_quick_snapshot.py"
+        ],
+        "evidence": "Mode 0 with low PSI reports commit warning, not critical, and includes overcommit_mode=0."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/unit/test_quick_snapshot.py"
+        ],
+        "evidence": "Mode 2 and mode 0 with PSI pressure stay critical; _read_commit reports overcommit_mode."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Full suite and governance gate pass."
+      }
+    ]
+  }
+}
