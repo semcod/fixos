@@ -2099,6 +2099,13 @@ def _run_free_target_mode(
     help="Dla --docker-volumes: fragmenty nazw rozdzielone przecinkami, np. ollama,huggingface",
 )
 @click.option(
+    "--include-data",
+    "include_data",
+    is_flag=True,
+    default=False,
+    help="Dla --docker-volumes z --yes: usuń także wolumeny wyglądające na dane (jawny opt-in)",
+)
+@click.option(
     "--snap-old",
     "snap_old",
     is_flag=True,
@@ -2311,6 +2318,7 @@ def cleanup_services(
     ollama_old,
     docker_volumes,
     match,
+    include_data,
     snap_old,
     journal_cleanup,
     syslog_cleanup,
@@ -2423,6 +2431,7 @@ def cleanup_services(
         ollama_old=ollama_old,
         docker_volumes=docker_volumes,
         match=match,
+        include_data=include_data,
         snap_old=snap_old,
         journal_cleanup=journal_cleanup,
         syslog_cleanup=syslog_cleanup,
@@ -2480,6 +2489,7 @@ def _dispatch_space_action(req: CleanupCliRequest, route: CleanupRouteDecision) 
             y,
             days=eff,
             match=[t.strip() for t in (req.match or "").split(",") if t.strip()],
+            include_data=req.include_data,
         ),
         "tmp": lambda j, d, lst, y: _cleanup_tmp(
             j, d, lst, y, days=eff if eff is not None else DEFAULT_TMP_UNUSED_DAYS

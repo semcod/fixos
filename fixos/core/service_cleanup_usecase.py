@@ -53,6 +53,7 @@ class CleanupCliRequest:
     ollama_old: bool = False
     docker_volumes: bool = False
     match: str | None = None
+    include_data: bool = False
     snap_old: bool = False
     journal_cleanup: bool = False
     syslog_cleanup: bool = False

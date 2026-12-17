@@ -1,0 +1,96 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-230",
+  "summary": "Protect data-like Docker volumes and allow explicit full volume selection",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-230/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_docker_volumes.py",
+    "fixos/cli/cleanup_cmd.py",
+    "fixos/core/service_cleanup_usecase.py",
+    "tests/unit/test_cleanup_docker_volumes.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "35af4a1e26cd2445d71babd769152ee1e13aecb9",
+    "targetBranch": "main",
+    "outcome": "fixos cleanup --docker-volumes protects pgdata/_data/_ledger/browser/clickhouse volumes from --yes and exposes an explicit --include-data opt-in for full protected-volume selection.",
+    "nonGoals": [
+      "Changing Docker volume listing, size measurement or removal-time re-checks.",
+      "Changing selection behavior for other cleanup actions.",
+      "Selecting protected volumes automatically without explicit --include-data or manual choice."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 4,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Extend _DATA_TOKENS with missing data-like names, add --include-data to --docker-volumes --yes, and carry the opt-in through CleanupCliRequest and space-action dispatch while preserving default protection.",
+      "components": [
+        {
+          "name": "docker-volume-data-protection",
+          "paths": [
+            "fixos/cli/_cleanup_docker_volumes.py",
+            "fixos/cli/cleanup_cmd.py",
+            "fixos/core/service_cleanup_usecase.py",
+            "tests/unit/test_cleanup_docker_volumes.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Add the explicit --include-data flag for --docker-volumes with --yes."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit; --include-data disappears and data-like volumes return to the previous classification."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/unit/test_cleanup_docker_volumes.py"
+        ],
+        "evidence": "The data-token and --yes tests protect pgdata, data, ledger, browser and clickhouse names and remove only non-data candidates."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/unit/test_cleanup_docker_volumes.py"
+        ],
+        "evidence": "The include-data opt-in removes all unused volumes while the default --yes path still skips protected data-like names."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Full unit suite, ruff and governance gate pass."
+      }
+    ]
+  }
+}

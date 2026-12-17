@@ -3,7 +3,8 @@
 Volumes hold real data, so nothing here is bulk: candidates are listed with
 name, Compose project and age, the user picks them, and each one is checked
 again right before ``docker volume rm``. ``--yes`` never selects volumes whose
-name looks like stored data (databases, git mirrors, backups, ...).
+name looks like stored data (databases, git mirrors, backups, ...) unless the
+explicit ``include_data`` opt-in is requested.
 """
 
 from __future__ import annotations
@@ -23,10 +24,10 @@ from fixos.cli._cleanup_utils import _format_bytes
 # Name tokens that usually mean irreplaceable data rather than a cache.
 _DATA_TOKENS = re.compile(
     r"(?:^|[_.-])(mirror|git|gitea|onedev|repo|repos|postgres|postgresql|pg|"
-    r"mysql|mariadb|mongo|mongodb|redis|db|database|backup|backups|minio|s3|"
+    r"pgdata|pgsql|mysql|mariadb|mongo|mongodb|redis|db|database|backup|backups|minio|s3|"
     r"vault|secrets?|keycloak|grafana|prometheus|influx|elastic|opensearch|"
     r"nextcloud|uploads|media|webui|openwebui|open-webui|n8n|storage|certs|"
-    r"letsencrypt|wordpress|mattermost|synapse|chat-history)(?:$|[_.-])",
+    r"letsencrypt|wordpress|mattermost|synapse|chat-history|data|ledger|browser|clickhouse)(?:$|[_.-])",
     re.IGNORECASE,
 )
 _INSPECT_BATCH = 100
@@ -154,6 +155,7 @@ def _cleanup_docker_volumes(
     yes: bool,
     days: float | None = None,
     match: list[str] | None = None,
+    include_data: bool = False,
 ) -> None:
     """List unused Docker volumes and remove the selected ones."""
     candidates = _unused_volumes(days, match or [], now=None)
@@ -187,10 +189,15 @@ def _cleanup_docker_volumes(
     if list_only:
         return
     if yes:
-        selected = [i for i, c in enumerate(candidates) if not c["protected"]]
+        selected = [i for i, c in enumerate(candidates) if include_data or not c["protected"]]
         skipped = len(candidates) - len(selected)
         if skipped:
-            click.echo(f"  --yes pomija {skipped} wolumenów wyglądających na dane; wybierz je ręcznie.")
+            click.echo(
+                f"  --yes pomija {skipped} wolumenów wyglądających na dane; "
+                "użyj --include-data lub wybierz je ręcznie."
+            )
+        elif include_data:
+            click.echo("  --include-data: obejmuję również wolumeny wyglądające na dane.")
     else:
         selected = space._choose(candidates, "Numery wolumenów do usunięcia (np. 1,2, all)")
     if not selected:
