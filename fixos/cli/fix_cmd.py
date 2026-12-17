@@ -503,7 +503,7 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
     "close_idle_apps",
     default=False,
     show_default=True,
-    help="Zamknij bezczynne długodziałające aplikacje GUI zgłoszone przy krytycznym RAM/swap",
+    help="Zamknij bezczynne długodziałające aplikacje GUI zgłoszone przy krytycznym RAM/swap/commit/PSI",
 )
 @click.option(
     "--preserve-ide",
