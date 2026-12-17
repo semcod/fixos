@@ -589,6 +589,47 @@ def test_cleanup_skips_active_cache_but_removes_idle_cache(tmp_path, monkeypatch
     assert busy.exists() and not idle.exists()
 
 
+def test_auto_surfaces_service_scan_warnings_in_json_and_text(
+    auto_cli, monkeypatch
+) -> None:
+    warning = "Docker: `docker system df` nie odpowiedział w 20 s — rozmiar nieznany"
+
+    class FakeScanner:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def get_cleanup_plan(self, selected_services=None):
+            return {
+                "services": [],
+                "services_found": 0,
+                "safe_to_cleanup": [],
+                "requires_review": [],
+                "dangerous": [],
+                "warnings": [warning],
+            }
+
+    monkeypatch.setattr(
+        "fixos.diagnostics.service_scanner.ServiceDataScanner", FakeScanner
+    )
+    monkeypatch.setattr(
+        "fixos.cli.quick_cmd.render_quick_snapshot", lambda *args, **kwargs: None
+    )
+
+    json_result = _cli_runner().invoke(
+        cli, ["auto", "--json", "--services", "--dry-run", "--free-gb", "50"]
+    )
+    assert json_result.exit_code == 0, json_result.output
+    payload = json.loads(json_result.stdout)
+    assert payload["service_scan_warnings"] == [warning]
+    assert "services" in payload["steps_executed"]
+
+    text_result = _cli_runner().invoke(
+        cli, ["auto", "--no-banner", "--services", "--dry-run", "--free-gb", "50"]
+    )
+    assert text_result.exit_code == 0, text_result.output
+    assert warning in text_result.stdout
+
+
 def test_auto_dry_run_json_exposes_disk_candidates_without_deleting(
     auto_cli, monkeypatch, tmp_path
 ):

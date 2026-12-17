@@ -694,6 +694,7 @@ def auto_cmd(
 
     tmp_days = parse_retention_days(retention, default_days=1.0)
     steps_executed: list[str] = []
+    service_scan_warnings: list[str] = []
     target_free_bytes = int(free_gb * 1024**3)
     current_free_bytes = before_free_bytes
 
@@ -952,6 +953,14 @@ def auto_cmd(
                     )
                 scanner = ServiceDataScanner()
                 plan = scanner.get_cleanup_plan()
+                for warning in plan.get("warnings") or []:
+                    text = str(warning).strip()
+                    if not text:
+                        continue
+                    if text not in service_scan_warnings:
+                        service_scan_warnings.append(text)
+                    if not json_output:
+                        click.echo(click.style(f"⚠️  {text}", fg="yellow", bold=True))
                 _execute_yes_cleanup(plan, scanner, dry_run=dry_run)
                 steps_executed.append("services")
                 refresh_free_bytes()
@@ -1145,6 +1154,7 @@ def auto_cmd(
         ),
         "mode": "llm" if use_llm else "heuristic_no_llm",
         "steps_executed": steps_executed,
+        "service_scan_warnings": service_scan_warnings,
         "fixes_applied": len(report.fixes_applied),
         "problems_found": len(report.problems_found),
         "problems": [str(problem) for problem in report.problems_found],
