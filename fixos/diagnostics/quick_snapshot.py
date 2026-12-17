@@ -573,6 +573,7 @@ def _sample_process_load(
 
 PRESSURE_ROOT = Path("/proc/pressure")
 MEMINFO_PATH = Path("/proc/meminfo")
+OVERCOMMIT_PATH = Path("/proc/sys/vm/overcommit_memory")
 
 
 def _read_pressure_avg10(resource: str, kind: str = "full") -> float | None:
@@ -594,17 +595,27 @@ def _read_pressure_avg10(resource: str, kind: str = "full") -> float | None:
     return None
 
 
-def _read_commit(memory_total: int, swap_total: int) -> dict[str, Any]:
-    """Committed_AS against CommitLimit.
+def _read_overcommit_mode() -> int | None:
+    try:
+        mode = int(OVERCOMMIT_PATH.read_text(encoding="ascii", errors="replace").strip())
+    except (OSError, ValueError):
+        return None
+    return mode if mode in (0, 1, 2) else None
 
-    Over-commit is the earliest visible sign that the host is about to freeze:
-    on 2026-12-11 it reached 250% of the limit while RAM still looked fine.
+
+def _read_commit(memory_total: int, swap_total: int) -> dict[str, Any]:
+    """Committed_AS against CommitLimit plus the kernel overcommit policy.
+
+    Under heuristic overcommit (mode 0) the ratio is only a reservation signal;
+    strict overcommit (mode 2) or confirmed PSI/RAM pressure makes it a freeze
+    risk. On 2026-12-11 it reached 250% while RAM looked fine under mode 2.
     """
+    mode = _read_overcommit_mode()
     values: dict[str, float] = {}
     try:
         text = MEMINFO_PATH.read_text(encoding="ascii", errors="replace")
     except OSError:
-        return {"percent": None, "limit_bytes": None, "committed_bytes": None}
+        return {"percent": None, "limit_bytes": None, "committed_bytes": None, "overcommit_mode": mode}
     for line in text.splitlines():
         parts = line.split()
         if len(parts) >= 2 and parts[0] in {"CommitLimit:", "Committed_AS:"}:
@@ -619,6 +630,7 @@ def _read_commit(memory_total: int, swap_total: int) -> dict[str, Any]:
         "percent": percent,
         "limit_bytes": int(limit) if limit else None,
         "committed_bytes": int(committed) if committed is not None else None,
+        "overcommit_mode": mode,
     }
 
 
@@ -984,22 +996,46 @@ def _alerts(
                 "message": f"Swap przekroczył {swap_warning:.0f}% zajętości.",
             }
         )
+    pressure = resources.get("pressure") or {}
+    memory_pressure = pressure.get("memory_full_avg10")
+    pressure_warning = thresholds.get("memory_pressure_full_warning", 5)
+    pressure_critical = thresholds.get("memory_pressure_full_critical", 10)
     commit = resources.get("commit") or {}
     commit_percent = commit.get("percent")
     if isinstance(commit_percent, (int, float)) and not isinstance(commit_percent, bool):
         commit_warning = thresholds.get("commit_usage_warning", 90)
         commit_critical = thresholds.get("commit_usage_critical", 100)
+        overcommit_mode = commit.get("overcommit_mode")
+        strict_overcommit = overcommit_mode in (None, 2)
+        psi_pressure = (
+            isinstance(memory_pressure, (int, float))
+            and not isinstance(memory_pressure, bool)
+            and memory_pressure >= pressure_warning
+        )
+        real_pressure = psi_pressure or memory["percent"] >= memory_warning
         if commit_percent >= commit_critical:
-            alerts.append(
-                {
-                    "resource": "commit",
-                    "severity": "critical",
-                    "message": (
-                        f"Zobowiązania pamięci (commit) {commit_percent:.0f}% limitu — "
-                        "to stan przed zawałem pamięci, nie tylko wysoka RAM."
-                    ),
-                }
-            )
+            if strict_overcommit or real_pressure:
+                alerts.append(
+                    {
+                        "resource": "commit",
+                        "severity": "critical",
+                        "message": (
+                            f"Zobowiązania pamięci (commit) {commit_percent:.0f}% limitu — "
+                            "to stan przed zawałem pamięci, nie tylko wysoka RAM."
+                        ),
+                    }
+                )
+            else:
+                alerts.append(
+                    {
+                        "resource": "commit",
+                        "severity": "warning",
+                        "message": (
+                            f"Zobowiązania pamięci (commit) {commit_percent:.0f}% limitu — "
+                            f"overcommit_mode={overcommit_mode}, brak potwierdzonej presji PSI/RAM."
+                        ),
+                    }
+                )
         elif commit_percent >= commit_warning:
             alerts.append(
                 {
@@ -1008,11 +1044,7 @@ def _alerts(
                     "message": f"Zobowiązania pamięci (commit) {commit_percent:.0f}% limitu.",
                 }
             )
-    pressure = resources.get("pressure") or {}
-    memory_pressure = pressure.get("memory_full_avg10")
     if isinstance(memory_pressure, (int, float)) and not isinstance(memory_pressure, bool):
-        pressure_warning = thresholds.get("memory_pressure_full_warning", 5)
-        pressure_critical = thresholds.get("memory_pressure_full_critical", 10)
         if memory_pressure >= pressure_critical:
             alerts.append(
                 {
