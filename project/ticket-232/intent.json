@@ -1,0 +1,70 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-232",
+  "summary": "Document FixOS ApiFit UriBus and Lockerless integration",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-232/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/lockerless-integrations.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "3f9a1b0d475fed9938c5f986e75455353f364fe4",
+    "targetBranch": "main",
+    "outcome": "Document and verify the FixOS ApiFit, UriBus and Lockerless workflow",
+    "nonGoals": ["Changing autonomous repair or synchronizing live passwords"],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Describe and verify the existing entry points for optional matching, diagnostic telemetry and origin-scoped credential use.",
+      "components": [
+        {
+          "name": "integration-guide",
+          "paths": ["docs/lockerless-integrations.md"]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {"impact": "none", "states": [], "evidence": []},
+      "rollback": "Revert the documentation change."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "fixos ask 'pokaż miejsce na dysku' --dry-run",
+          "python -m pytest -q tests/unit/test_apifit_ask.py tests/unit/test_uribus_sink.py",
+          "curl -fsS http://127.0.0.1:18799/v1/uribus/status"
+        ],
+        "evidence": "The CLI matches a read-only command through ApiFit. The running UriBus advertises the diagnostic evaluation procedure."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": ["php tests/cli/import_providers.php"],
+        "evidence": "Lockerless tests the system-keyring import with a fixture. A separate local vault verifies preview, duplicate skipping and refusal for the wrong origin."
+      }
+    ]
+  }
+}
