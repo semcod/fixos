@@ -4,6 +4,7 @@ Fix command for fixOS CLI - diagnostics and repair session with LLM
 
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,35 @@ from fixos.constants import (
     MAX_FIXES_DEFAULT,
     MAX_SEARCH_QUERY_LENGTH,
 )
+
+PRESERVE_IDE_OVERRIDES: dict[str, bool] = {
+    "clean_jetbrains": False,
+    "clean_user_cache": False,
+    "clean_build_cache": False,
+    "clean_projects_old": False,
+    "clean_trash": False,
+    "clean_services": True,
+}
+
+
+def apply_preserve_ide_profile(
+    values: Mapping[str, Any], explicit: set[str] | None = None
+) -> dict[str, Any]:
+    """Overlay the IDE-preserving cleanup profile on auto-cleanup flags.
+
+    The profile keeps the caches an IDE or editor relies on (JetBrains
+    indices, shared user caches, generic build caches, stale project
+    artifacts and the trash) while still allowing service-data cleanup, so an
+    autonomous storage guard can reclaim Docker/Ollama data instead of
+    reclaiming nothing. Flags explicitly provided on the command line are
+    preserved, so an operator can still override any profile value.
+    """
+    explicit = explicit or set()
+    result = dict(values)
+    for name, value in PRESERVE_IDE_OVERRIDES.items():
+        if name not in explicit:
+            result[name] = value
+    return result
 
 
 def _collect_diagnostics(
@@ -476,6 +506,17 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
     help="Zamknij bezczynne długodziałające aplikacje GUI zgłoszone przy krytycznym RAM/swap",
 )
 @click.option(
+    "--preserve-ide",
+    "preserve_ide",
+    is_flag=True,
+    default=False,
+    help=(
+        "Profil chroniący stan IDE: wyłącza cache JetBrains, user-cache, "
+        "build-cache, projects-old i kosz, ale zostawia czyszczenie usług "
+        "(Docker/Ollama/apt itp.)"
+    ),
+)
+@click.option(
     "--retention",
     default="24h",
     show_default=True,
@@ -527,6 +568,7 @@ def auto_cmd(
     triage_on_pressure,
     state_retention_on_pressure,
     close_idle_apps,
+    preserve_ide,
     retention,
     modules,
     max_fixes,
@@ -549,6 +591,7 @@ def auto_cmd(
       fixos auto --dry-run            # podgląd akcji bez usuwania plików
       fixos auto --retention 12h      # czyść /tmp starsze niż 12 godzin
       fixos auto --services           # dołącz skanowanie usług (Docker/npm/cargo)
+      fixos auto --preserve-ide       # chroń stan IDE, ale czyść bezpieczne usługi
       fixos auto --json               # wynik maszynowy JSON
     """
     import math
@@ -557,6 +600,34 @@ def auto_cmd(
 
     if not math.isfinite(free_gb):
         raise click.BadParameter("Cel musi być skończoną liczbą dodatnią", param_hint="--free-gb")
+
+    if preserve_ide:
+        from click.core import ParameterSource
+
+        ctx = click.get_current_context(silent=True)
+        explicit = {
+            name
+            for name in PRESERVE_IDE_OVERRIDES
+            if ctx is not None
+            and ctx.get_parameter_source(name) == ParameterSource.COMMANDLINE
+        }
+        normalized = apply_preserve_ide_profile(
+            {
+                "clean_jetbrains": clean_jetbrains,
+                "clean_user_cache": clean_user_cache,
+                "clean_build_cache": clean_build_cache,
+                "clean_projects_old": clean_projects_old,
+                "clean_trash": clean_trash,
+                "clean_services": clean_services,
+            },
+            explicit,
+        )
+        clean_jetbrains = normalized["clean_jetbrains"]
+        clean_user_cache = normalized["clean_user_cache"]
+        clean_build_cache = normalized["clean_build_cache"]
+        clean_projects_old = normalized["clean_projects_old"]
+        clean_trash = normalized["clean_trash"]
+        clean_services = normalized["clean_services"]
 
     from fixos.cli._auto_cleanup import (
         cleanup_additional_caches,
