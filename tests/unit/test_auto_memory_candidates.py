@@ -140,6 +140,55 @@ def test_quick_snapshot_alerts_emit_critical_swap_and_preserve_warning_tier() ->
     assert next(a for a in warn_alerts if a["resource"] == "swap")["severity"] == "warning"
 
 
+def test_has_critical_memory_pressure_includes_commit_and_psi() -> None:
+    for resource in ("commit", "pressure"):
+        assert (
+            mc.has_critical_memory_pressure(
+                {"alerts": [{"resource": resource, "severity": "critical"}]}
+            )
+            is True
+        )
+        assert (
+            mc.has_critical_memory_pressure(
+                {"alerts": [{"resource": resource, "severity": "warning"}]}
+            )
+            is False
+        )
+
+    assert mc.has_critical_memory_pressure({"resources": {"commit": {"percent": 100}}}) is True
+    assert mc.has_critical_memory_pressure({"resources": {"commit": {"percent": 99}}}) is False
+    assert (
+        mc.has_critical_memory_pressure(
+            {"resources": {"pressure": {"memory_full_avg10": 10.0}}}
+        )
+        is True
+    )
+    assert (
+        mc.has_critical_memory_pressure(
+            {"resources": {"pressure": {"memory_full_avg10": 9.9}}}
+        )
+        is False
+    )
+    assert (
+        mc.has_critical_memory_pressure(
+            {
+                "resources": {"commit": {"percent": 105}},
+                "context": {"thresholds": {"commit_usage_critical": 110}},
+            }
+        )
+        is False
+    )
+    assert (
+        mc.has_critical_memory_pressure(
+            {
+                "resources": {"pressure": {"memory_full_avg10": 12.0}},
+                "context": {"thresholds": {"memory_pressure_full_critical": 15}},
+            }
+        )
+        is False
+    )
+
+
 def test_scan_ranks_by_rss_plus_vmswap_and_protects_agents_and_services() -> None:
     records = [
         _proc(101, 1, "baobab", ("baobab", "/home/tom/github/semcod/fixos"), hours=45.0, cpu_percent=0.0),
@@ -489,3 +538,37 @@ def test_fixos_auto_non_critical_memory_skips_process_scan_but_reports_summary(
     assert payload["memory_candidates"] == []
     assert "memory_available_before_bytes" in payload
     assert "swap_used_before_bytes" in payload
+
+
+def test_fixos_auto_commit_and_psi_critical_enter_memory_remediation_path(
+    auto_memory_env, monkeypatch
+) -> None:
+    signalled, _ = auto_memory_env
+    monkeypatch.setattr(
+        "fixos.diagnostics.quick_snapshot.collect_quick_snapshot",
+        lambda: {
+            "alerts": [
+                {"resource": "commit", "severity": "critical", "message": "Commit."},
+                {"resource": "pressure", "severity": "critical", "message": "PSI."},
+            ],
+            "resources": {
+                "memory": {"percent": 40.0},
+                "swap": {"total_bytes": 40 * GIB, "percent": 10.0},
+                "commit": {"percent": 105.0},
+                "pressure": {"memory_full_avg10": 12.0},
+            },
+            "context": {
+                "thresholds": {
+                    "commit_usage_critical": 100,
+                    "memory_pressure_full_critical": 10,
+                }
+            },
+        },
+    )
+
+    result = _cli_runner().invoke(cli, ["auto", "--no-disc", "--json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["memory_pressure_critical"] is True
+    assert [c["name"] for c in payload["memory_candidates"]] == ["baobab", "evince"]
+    assert signalled == []
