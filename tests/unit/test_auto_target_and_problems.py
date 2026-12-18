@@ -110,6 +110,48 @@ def test_real_run_with_target_met_reports_skip_and_problems(monkeypatch):
     assert payload["problems_found"] == 2
 
 
+@pytest.mark.parametrize("as_json", [False, True])
+def test_target_met_can_leave_disk_pressure_without_reclaim(monkeypatch, as_json):
+    gib = 1024**3
+    stages = _auto(monkeypatch, free_bytes=31 * gib, problems=[])
+    root_usage = iter([
+        Usage(1900 * gib, 1869 * gib, 31 * gib),
+        Usage(1900 * gib, 1868 * gib, 32 * gib),
+    ])
+    monkeypatch.setattr(
+        shutil, "disk_usage",
+        lambda path: next(root_usage) if path == "/" else Usage(64 * gib, 0, 64 * gib),
+    )
+
+    triage_calls = []
+    triage = {"open_deleted_files": 2, "open_deleted_allocated_bytes": gib}
+
+    def collect_triage():
+        triage_calls.append(True)
+        return triage
+
+    monkeypatch.setattr("fixos.cli._auto_cleanup.collect_unresolved_pressure_triage", collect_triage)
+    args = ["auto", "--no-banner", "--free-gb", "20", "--max-fixes", "0", "--triage-on-pressure"]
+    if as_json:
+        args.append("--json")
+    result = CliRunner().invoke(cli, args)
+    assert result.exit_code == 0, result.output
+    assert stages == []
+    assert triage_calls == [True]
+    if as_json:
+        payload = json.loads(result.stdout)
+        assert payload["status"] == "disk_pressure_remaining"
+        assert payload["goal_reached"]
+        assert payload["cleanup_skipped_reason"] == "target_met"
+        assert payload["unresolved_pressure_triage"] == triage
+        assert payload["disk_free_after_bytes"] - payload["disk_free_before_bytes"] == gib
+        assert payload["disk_freed_bytes"] == payload["root_freed_bytes"] == 0
+    else:
+        assert "Zapełnienie / nadal wynosi co najmniej 95%" in result.output
+        assert "Otwarte usunięte pliki: 2" in result.output
+        assert "Odzyskane miejsce: 0.0 B" in result.output
+
+
 def test_dry_run_with_target_met_warns_that_real_run_skips(monkeypatch):
     _auto(monkeypatch, free_bytes=50 * 1024**3, problems=[])
     result = CliRunner().invoke(cli, ["auto", "--dry-run", "--no-banner", "--free-gb", "10"])
