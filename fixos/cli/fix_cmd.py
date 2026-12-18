@@ -17,6 +17,7 @@ from fixos.cli.shared import BANNER, add_common_options, add_shared_options
 from fixos.config import FixOsConfig, interactive_provider_setup
 from fixos.constants import (
     DEFAULT_SESSION_TIMEOUT,
+    DISK_USAGE_CRITICAL,
     MAX_FIXES_DEFAULT,
     MAX_SEARCH_QUERY_LENGTH,
 )
@@ -489,7 +490,7 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
     "triage_on_pressure",
     default=False,
     show_default=True,
-    help="Wykonaj ograniczoną diagnostykę przyczyn (duże pliki, usunięte otwarte deskryptory, stany D/Z), gdy po czyszczeniu utrzymuje się presja dyskowa",
+    help="Zbadaj przyczyny krytycznego zapełnienia / także po osiągnięciu celu wolnego miejsca.",
 )
 @click.option(
     "--state-retention-on-pressure/--no-state-retention-on-pressure",
@@ -1101,9 +1102,10 @@ def auto_cmd(
     after_usage = shutil.disk_usage("/")
     after_free_bytes = after_usage.free
     after_memory = capture_memory_snapshot()
-    root_freed_bytes = 0 if dry_run else max(0, after_free_bytes - before_free_bytes)
+    ran_actions = not dry_run and bool(steps_executed or report.fixes_applied)
+    root_freed_bytes = max(0, after_free_bytes - before_free_bytes) if ran_actions else 0
     tmp_freed_bytes = 0
-    if tmp_separate_mount and not dry_run:
+    if tmp_separate_mount and ran_actions:
         try:
             tmp_freed_bytes = max(0, shutil.disk_usage("/tmp").free - before_tmp_free_bytes)
         except OSError:
@@ -1112,9 +1114,8 @@ def auto_cmd(
     freed_bytes = root_freed_bytes
     goal_reached = after_free_bytes >= target_free_bytes
     disk_pressure_remaining = (
-        not goal_reached
-        and (after_usage.total - after_free_bytes) / after_usage.total >= 0.95
-        if after_usage.total else False
+        after_usage.total > 0
+        and (after_usage.total - after_free_bytes) * 100 >= after_usage.total * DISK_USAGE_CRITICAL
     )
     unresolved_pressure_triage: dict[str, Any] | None = None
     if disc and triage_on_pressure and (not dry_run) and disk_pressure_remaining:
@@ -1230,10 +1231,13 @@ def auto_cmd(
             f"{_format_bytes(after_memory['swap_used_bytes'])}"
         )
     if not dry_run and (disk_pressure_remaining or not goal_reached):
+        warning = (
+            f"Zapełnienie / nadal wynosi co najmniej {DISK_USAGE_CRITICAL}%."
+            if disk_pressure_remaining
+            else "Cel wolnego miejsca w / pozostaje nieosiągnięty."
+        )
         click.echo(click.style(
-            "  UWAGA: czyszczenie nie rozwiązało problemu miejsca w /. "
-            "Dane użytkownika pozostają chronione. "
-            "Sprawdź największe kategorie: fixos scan --disc",
+            f"  UWAGA: {warning} Sprawdź największe kategorie poleceniem fixos scan --disc.",
             fg="yellow",
         ))
         if unresolved_pressure_triage:
