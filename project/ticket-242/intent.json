@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-242",
+  "summary": "Keep cleanup --free-gb from waiting on report-only scans",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-242/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_space.py",
+    "fixos/cli/cleanup_cmd.py",
+    "fixos/cli/_cleanup_free_target.py",
+    "fixos/diagnostics/state_retention.py",
+    "tests/unit/test_cleanup_scan_time_limits.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "370c2b3be14b9ff97a0a4c9eafe082c78dac3049",
+    "architecture": {
+      "components": [
+        {
+          "name": "cleanup free-target scans",
+          "paths": [
+            "fixos/cli/_cleanup_space.py",
+            "fixos/cli/cleanup_cmd.py",
+            "fixos/cli/_cleanup_free_target.py",
+            "fixos/diagnostics/state_retention.py",
+            "tests/unit/test_cleanup_scan_time_limits.py"
+          ]
+        }
+      ],
+      "dataChanges": [],
+      "decision": "Give the report-only state measurement in --free-gb mode its own time limit and mark an incomplete result.",
+      "interfaceChanges": [],
+      "responsibilityChanges": false,
+      "rollback": "Revert the commit.",
+      "status": "accepted",
+      "ui": {
+        "evidence": [],
+        "impact": "none",
+        "states": []
+      }
+    },
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 5,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "nonGoals": [
+      "No change to deletion safety checks.",
+      "No change to cleanup --state-old without --free-gb.",
+      "Partial results of the service cache scan: a dependent ticket."
+    ],
+    "outcome": "cleanup --free-gb does not wait for the report-only state measurement.",
+    "runtimeDependencies": [],
+    "targetBranch": "main",
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_cleanup_scan_time_limits.py"
+        ],
+        "evidence": "Slow synthetic scans finish within the limit and are marked incomplete."
+      }
+    ]
+  }
+}

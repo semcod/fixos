@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -2555,6 +2556,32 @@ def _cleanup_build_caches(
 # ── date-partitioned state stores ────────────────────────────────────────
 
 
+def _scan_within(timeout: float | None, scan) -> tuple[list, bool]:
+    """Run a report-only ``scan(found, stop)``; return its results and completeness.
+
+    Without a limit the scan runs in this thread. With one, a scan that is still
+    running is asked to stop and only what it has found so far is returned.
+    """
+    if timeout is None:
+        return scan(None, None), True
+    found: list = []
+    errors: list[BaseException] = []
+    stop = threading.Event()
+
+    def _run() -> None:
+        try:
+            scan(found, stop)
+        except Exception as exc:  # noqa: BLE001 - reported to the caller below
+            errors.append(exc)
+
+    worker = threading.Thread(target=_run, name="fixos-report-scan", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    complete = not worker.is_alive() and not errors
+    stop.set()
+    return sorted(list(found), key=lambda item: item.bytes, reverse=True), complete
+
+
 def _cleanup_state_old(
     json_output: bool,
     dry_run: bool,
@@ -2563,6 +2590,7 @@ def _cleanup_state_old(
     days: int = DEFAULT_STATE_OLD_DAYS,
     roots: list[Path] | None = None,
     stale_min_bytes: int | None = None,
+    stale_timeout: float | None = None,
 ) -> None:
     """Remove YYYY/MM/DD partitions of application state stores older than `days`."""
     from fixos.diagnostics.state_retention import (
@@ -2578,7 +2606,12 @@ def _cleanup_state_old(
         click.echo(click.style(f"Błąd: {exc}", fg="red"))
         return
     minimum = DEFAULT_STALE_STORE_MIN_BYTES if stale_min_bytes is None else max(0, int(stale_min_bytes))
-    stale_stores = scan_stale_state_stores(int(days), roots=roots, min_bytes=minimum)
+    stale_stores, stale_complete = _scan_within(
+        stale_timeout,
+        lambda found, stop: scan_stale_state_stores(
+            int(days), roots=roots, min_bytes=minimum, found=found, stop=stop
+        ),
+    )
     candidates = [
         {
             "description": str(store.path),
@@ -2616,6 +2649,7 @@ def _cleanup_state_old(
             "total_bytes": sum(c["size_bytes"] for c in candidates),
             "stale_stores": [store.as_dict() for store in stale_stores],
             "stale_total_bytes": sum(store.bytes for store in stale_stores),
+            "stale_complete": stale_complete,
         })
         return
 
@@ -2631,6 +2665,14 @@ def _cleanup_state_old(
             f"Magazyny stanu z partycjami dziennymi starszymi niż {days} dni:", candidates
         )
 
+    if not stale_complete:
+        click.echo(
+            click.style(
+                f"Pomiar starych magazynów niepełny (limit {stale_timeout:g} s); "
+                "pełny: fixos cleanup --state-old --list.",
+                fg="yellow",
+            )
+        )
     if stale_stores:
         click.echo(
             click.style(
