@@ -21,10 +21,12 @@ anything that needs elevated privileges.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 DEFAULT_FREE_TARGET_GB = 10.0
@@ -32,6 +34,7 @@ DEFAULT_RELEASE_CACHE_MIN_DAYS = 7.0
 DEFAULT_DOCKER_IMAGE_MIN_DAYS = 14.0
 DOCKER_CALL_TIMEOUT_SECONDS = 30
 DEFAULT_SERVICE_SCAN_TIMEOUT_SECONDS = 30.0
+_DOCKER_ID_RE = re.compile(r"[0-9a-f]{12,64}")
 _RELEASE_PARENT_NAMES = frozenset({"releases", "release", "snapshots"})
 
 
@@ -264,55 +267,121 @@ def docker_remove_ephemeral_unused_images(
 
 
 def _parse_docker_created(value: str) -> float:
-    for fmt in ("%Y-%m-%d %H:%M:%S %z", "%Y-%m-%d %H:%M:%S"):
+    """Return the epoch time of a ``docker images`` ``CreatedAt`` value, 0.0 if unreadable.
+
+    Docker appends a zone name (``+0100 CET``). Only the numeric offset counts.
+    """
+    parts = value.split()
+    for count, fmt in ((3, "%Y-%m-%d %H:%M:%S %z"), (2, "%Y-%m-%d %H:%M:%S")):
         try:
-            return time.mktime(time.strptime(value.strip(), fmt))
+            return datetime.strptime(" ".join(parts[:count]), fmt).timestamp()
         except ValueError:
             continue
     return 0.0
+
+
+def _docker_image_is_used(
+    image_id: str, names: Iterable[str], used_ids: set[str], used_names: set[str]
+) -> bool:
+    """Match an image against every reference form that ``docker ps`` prints.
+
+    Containers show ``repo:tag``, ``repo`` (meaning ``repo:latest``), a full ID,
+    or a short ID once the tag has moved to a newer image.
+    """
+    bare = image_id.removeprefix("sha256:")
+    for ref in (*used_ids, *used_names):
+        if _DOCKER_ID_RE.fullmatch(ref) and bare.startswith(ref):
+            return True
+    return any(
+        name in used_names or name.removesuffix(":latest") in used_names
+        for name in names
+    )
+
+
+def _docker_pullable_image_ids(image_ids: list[str], timeout: int) -> set[str]:
+    """Return the IDs that have a registry digest, so they can be pulled again.
+
+    Images that vanish during the call make ``inspect`` fail, but the other
+    lines stay valid. An image without a line is treated as not pullable.
+    """
+    _, out = docker_call(
+        ["image", "inspect", "--format", "{{.Id}}\t{{len .RepoDigests}}", *image_ids],
+        timeout,
+    )
+    pullable: set[str] = set()
+    for line in out.splitlines():
+        image_id, _, digests = line.strip().partition("\t")
+        if digests.isdigit() and int(digests) > 0:
+            pullable.add(image_id)
+    return pullable
 
 
 def docker_remove_unused_old_images(
     min_days: float = DEFAULT_DOCKER_IMAGE_MIN_DAYS,
     timeout: int = DOCKER_CALL_TIMEOUT_SECONDS,
 ) -> TierResult:
-    """Remove images referenced by no container and older than ``min_days``."""
+    """Remove old images that no container references and a registry can provide.
+
+    Images that exist only on this computer are kept and counted. Removal never
+    uses force, so the daemon still refuses an image that came into use.
+    """
+    tier = "docker-unused-images"
     used = _docker_used_image_refs(timeout)
     if used is None:
-        return TierResult(
-            "docker-unused-images", attempted=False, skipped_reason="docker unavailable"
-        )
-    used_ids, used_names = used
+        return TierResult(tier, attempted=False, skipped_reason="docker unavailable")
     ok, out = docker_call(
-        ["images", "--format", "{{.ID}}\t{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}"],
+        [
+            "images",
+            "--no-trunc",
+            "--format",
+            "{{.ID}}\t{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}",
+        ],
         timeout,
     )
     if not ok:
-        return TierResult("docker-unused-images", attempted=False, skipped_reason=out)
+        return TierResult(tier, attempted=False, skipped_reason=out)
     cutoff = time.time() - min_days * 86400.0
-    candidates: list[str] = []
+    # One image can have several names. Decide once for all of them.
+    names: dict[str, list[str]] = {}
+    created: dict[str, float] = {}
     for line in out.splitlines():
         parts = [p.strip() for p in line.split("\t")]
         if len(parts) != 3:
             continue
-        image_id, name, created = parts
-        if image_id in used_ids or name in used_names or name.startswith("<none>:"):
-            continue
-        if (
-            _parse_docker_created(created) == 0.0
-            or _parse_docker_created(created) > cutoff
+        image_id, name, created_at = parts
+        names.setdefault(image_id, []).append(name)
+        created[image_id] = _parse_docker_created(created_at)
+    unreadable = 0
+    old: list[str] = []
+    for image_id, image_names in names.items():
+        if any("<none>" in name for name in image_names) or _docker_image_is_used(
+            image_id, image_names, *used
         ):
             continue
-        candidates.append(image_id)
-    if not candidates:
-        return TierResult("docker-unused-images")
-    # Batched rmi: conflicting (multi-repo) images are skipped by the daemon.
-    ok, out = docker_call(["rmi", *candidates], timeout)
-    if not ok:
-        return TierResult(
-            "docker-unused-images", attempted=False, skipped_reason=out[:200]
-        )
-    return TierResult("docker-unused-images")
+        if created[image_id] == 0.0:
+            unreadable += 1
+        elif created[image_id] <= cutoff:
+            old.append(image_id)
+    pullable = _docker_pullable_image_ids(old, timeout) if old else set()
+    removed = refused = 0
+    for image_id in old:
+        if image_id not in pullable:
+            continue
+        ok, out = docker_call(["rmi", *names[image_id]], timeout)
+        if ok:
+            removed += 1
+            continue
+        refused += 1
+        if "timed out" in out:
+            break  # A busy daemon would make every further image wait as long.
+    local_only = len(old) - len(pullable)
+    counts = (
+        (removed, "usunięto obrazów"),
+        (local_only, "zachowano obrazów istniejących tylko lokalnie"),
+        (unreadable, "pominięto obrazów z nieczytelną datą"),
+        (refused, "nie udało się usunąć obrazów"),
+    )
+    return TierResult(tier, note=", ".join(f"{text}: {n}" for n, text in counts if n))
 
 
 def run_free_target_ladder(
@@ -348,10 +417,11 @@ def run_free_target_ladder(
         report.tiers.append(result)
         report.ended_free_bytes = after
         if result.attempted:
+            detail = result.skipped_reason or result.note
             outcome = "symulacja" if dry_run else f"zwolniono {result.bytes_freed / 1024**3:.2f} GB"
             echo(
                 f"  • {result.name}: {outcome}"
-                + (f" ({result.skipped_reason})" if result.skipped_reason else "")
+                + (f" ({detail})" if detail else "")
             )
         else:
             echo(f"  • {result.name}: pominięto ({result.skipped_reason})")

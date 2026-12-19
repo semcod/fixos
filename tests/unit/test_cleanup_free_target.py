@@ -295,6 +295,120 @@ def test_docker_used_refs_parses_names_and_digests(monkeypatch):
     assert used == ({"abc123"}, {"postgres:16-alpine"})
 
 
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Tokyo"])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2026-12-18 19:15:36 +0100 CET", 1797617736.0),
+        ("2026-12-18 18:15:36 +0000 UTC", 1797617736.0),
+        ("2026-08-01 12:00:00 +0200 CEST", 1785578400.0),
+        ("N/A", 0.0),
+        ("", 0.0),
+    ],
+)
+def test_docker_created_is_read_in_its_own_zone(monkeypatch, zone, value, expected):
+    import fixos.cli._cleanup_free_target as target
+
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", zone)
+        if hasattr(time, "tzset"):
+            time.tzset()
+        result = target._parse_docker_created(value)
+    if hasattr(time, "tzset"):
+        time.tzset()
+    assert result == expected
+
+
+OLD = "2026-01-02 10:00:00 +0100 CET"
+
+
+def _fake_docker(monkeypatch, images, *, containers=(), local_only=(), refuse=()):
+    """Serve ``images`` as ``(id, name, created)`` and record removals."""
+    import fixos.cli._cleanup_free_target as target
+
+    removed: list[str] = []
+
+    def fake(args, timeout=30):
+        if args[0] == "ps":
+            return True, "\n".join(containers)
+        if args[0] == "images":
+            assert "--no-trunc" in args
+            return True, "\n".join("\t".join(row) for row in images)
+        if args[:2] == ["image", "inspect"]:
+            return True, "\n".join(
+                f"{image}\t{0 if image in local_only else 1}" for image in args[4:]
+            )
+        assert args[0] == "rmi" and "-f" not in args and "--force" not in args
+        if set(args[1:]) & set(refuse):
+            return False, "conflict: image is being used"
+        removed.extend(args[1:])
+        return True, ""
+
+    monkeypatch.setattr(target, "docker_call", fake)
+    return target.docker_remove_unused_old_images, removed
+
+
+def _image(digit: str) -> str:
+    return "sha256:" + digit * 64
+
+
+def test_docker_old_images_go_and_new_or_local_ones_stay(monkeypatch):
+    fresh = time.strftime("%Y-%m-%d %H:%M:%S +0000 UTC", time.gmtime())
+    remove, removed = _fake_docker(
+        monkeypatch,
+        [
+            (_image("a"), "old:1", OLD),
+            (_image("b"), "fresh:1", fresh),
+            (_image("c"), "built-here:1", OLD),
+            (_image("d"), "broken-date:1", "yesterday"),
+        ],
+        local_only={_image("c")},
+    )
+    result = remove(min_days=14)
+    assert removed == ["old:1"]
+    assert result.attempted
+    assert result.note == (
+        "usunięto obrazów: 1, zachowano obrazów istniejących tylko lokalnie: 1, "
+        "pominięto obrazów z nieczytelną datą: 1"
+    )
+
+
+@pytest.mark.parametrize(
+    "reference", ["app:latest", "app", "other:2", "a" * 12, _image("a")]
+)
+def test_docker_image_used_under_any_reference_keeps_all_its_names(monkeypatch, reference):
+    remove, removed = _fake_docker(
+        monkeypatch,
+        [(_image("a"), "app:latest", OLD), (_image("a"), "other:2", OLD)],
+        containers=[reference],
+    )
+    assert remove(min_days=14).note == ""
+    assert removed == []
+
+
+def test_docker_refusal_for_one_image_does_not_stop_the_others(monkeypatch):
+    remove, removed = _fake_docker(
+        monkeypatch,
+        [(_image("a"), "busy:1", OLD), (_image("b"), "old:1", OLD)],
+        refuse={"busy:1"},
+    )
+    assert remove(min_days=14).note == (
+        "usunięto obrazów: 1, nie udało się usunąć obrazów: 1"
+    )
+    assert removed == ["old:1"]
+
+
+def test_ladder_prints_the_note_of_an_executed_tier():
+    lines: list[str] = []
+    run_free_target_ladder(
+        1,
+        tiers=[lambda: TierResult("docker-unused-images", note="usunięto obrazów: 1")],
+        free_fn=lambda: 0,
+        echo=lines.append,
+    )
+    assert any("docker-unused-images" in x and "usunięto obrazów: 1" in x for x in lines)
+
+
 # ── CLI wiring ────────────────────────────────────────────────────────────
 
 
