@@ -1,0 +1,95 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-240",
+  "summary": "Remove old Docker images safely despite their date format",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-240/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_free_target.py",
+    "tests/unit/test_cleanup_free_target.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "d4476c11089f29c9e75b898c7e8130aacffdb96f",
+    "architecture": {
+      "components": [
+        {
+          "name": "Free-space ladder Docker tier",
+          "paths": [
+            "fixos/cli/_cleanup_free_target.py",
+            "tests/unit/test_cleanup_free_target.py"
+          ]
+        }
+      ],
+      "dataChanges": [],
+      "decision": "Select images per ID, require a registry digest, and never force removal.",
+      "interfaceChanges": [],
+      "responsibilityChanges": false,
+      "rollback": "Revert the commit; removed images can be pulled again.",
+      "status": "accepted",
+      "ui": {
+        "evidence": [],
+        "impact": "none",
+        "states": []
+      }
+    },
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "nonGoals": [
+      "No changes to Docker volumes, containers or build cache.",
+      "No forced image removal."
+    ],
+    "outcome": "Old Docker images that no container uses and a registry can provide are removed; local-only images and unreadable dates are kept and reported.",
+    "runtimeDependencies": [],
+    "targetBranch": "main",
+    "validation": [
+      {
+        "criterion": "AC-1",
+        "commands": [
+          "pytest -q tests/unit/test_cleanup_free_target.py"
+        ],
+        "evidence": "Dates with an offset and a zone name give the same time in two local zones."
+      },
+      {
+        "criterion": "AC-2",
+        "commands": [
+          "pytest -q tests/unit/test_cleanup_free_target.py"
+        ],
+        "evidence": "Images without a registry digest are kept and counted."
+      },
+      {
+        "criterion": "AC-3",
+        "commands": [
+          "pytest -q tests/unit/test_cleanup_free_target.py"
+        ],
+        "evidence": "Unreadable dates are kept and counted."
+      },
+      {
+        "criterion": "AC-4",
+        "commands": [
+          "pytest -q tests/unit/test_cleanup_free_target.py"
+        ],
+        "evidence": "Each reference form protects all names of the image."
+      }
+    ]
+  }
+}
