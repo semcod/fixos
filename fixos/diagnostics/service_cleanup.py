@@ -1385,12 +1385,16 @@ class ServiceCleaner:
         return False
 
     def get_cleanup_plan(
-        self, selected_services: list[str] | None = None
+        self,
+        selected_services: list[str] | None = None,
+        *,
+        services: list | None = None,
     ) -> dict[str, Any]:
         """Generate cleanup plan for services, split into 3 risk tiers."""
         from .service_scanner import RiskLevel
 
-        services = self.scanner.scan_all_services()
+        if services is None:
+            services = self.scanner.scan_all_services()
 
         if selected_services:
             services = [
