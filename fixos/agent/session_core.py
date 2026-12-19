@@ -683,6 +683,12 @@ _DIAGNOSTIC_PROBLEM_RE = re.compile(
     re.IGNORECASE,
 )
 
+_SEVERITY_MARKERS = (
+    ("🔴", "CRITICAL"),
+    ("🟡", "IMPORTANT"),
+    ("🟢", "MINOR"),
+)
+
 
 def extract_diagnostic_choices(reply: str) -> list[DiagnosticChoice]:
     """Extract non-executable choices from numbered diagnosis headings."""
@@ -694,6 +700,14 @@ def extract_diagnostic_choices(reply: str) -> list[DiagnosticChoice]:
         line = raw_line.strip()
         line = re.sub(r"^(?:(?:#{1,6}|[-+*>])\s*)+", "", line)
         line = line.strip(" *_`").strip()
+        if not line:
+            continue
+
+        for marker, marker_severity in _SEVERITY_MARKERS:
+            if line.startswith(marker):
+                severity = marker_severity
+                line = line[len(marker) :].strip(" *_`").strip()
+                break
         if not line:
             continue
 
