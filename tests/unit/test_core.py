@@ -610,6 +610,64 @@ class TestStructuredRemediationPlan:
         assert choices[0].title == "Dysk systemowy na 99.4% pojemności"
         assert len({choice.finding_ref for choice in choices}) == 3
 
+    def test_emoji_prefixed_prose_headings_become_numbered_choices(self):
+        from fixos.agent.session_core import (
+            DiagnosticChoice,
+            extract_diagnostic_choices,
+            extract_remediation_actions,
+        )
+
+        reply = (
+            "━━━ DIAGNOZA ━━━\n"
+            "🔴 **Problem 1: Disk pressure**\n"
+            "Evidence: disk.percent=99.4\n\n"
+            "🟡 **Problem 2: Failed services**\n"
+            "Evidence: systemctl_failed=logrotate.service\n\n"
+            "🔴 **Problem 1: Disk pressure**\n"
+        )
+
+        choices = extract_diagnostic_choices(reply)
+
+        assert extract_remediation_actions(reply) == []
+        assert all(isinstance(choice, DiagnosticChoice) for choice in choices)
+        assert [choice.source_number for choice in choices] == [1, 2]
+        assert [choice.title for choice in choices] == [
+            "Disk pressure",
+            "Failed services",
+        ]
+        assert [choice.severity for choice in choices] == [
+            "CRITICAL",
+            "IMPORTANT",
+        ]
+        assert len({choice.finding_ref for choice in choices}) == 2
+
+    def test_severity_marker_is_read_inside_markdown_decoration(self):
+        from fixos.agent.session_core import extract_diagnostic_choices
+
+        for heading in (
+            "### 🔴 Problem 1: Disk",
+            "- **🔴 Problem 1: Disk**",
+            "🔴\nProblem 1: Disk",
+        ):
+            choices = extract_diagnostic_choices(heading)
+            assert [(choice.title, choice.severity) for choice in choices] == [
+                ("Disk", "CRITICAL")
+            ]
+
+    def test_structured_remediation_required_while_emoji_prose_is_non_executable(
+        self,
+    ):
+        from fixos.agent.session_core import (
+            extract_diagnostic_choices,
+            extract_remediation_actions,
+        )
+
+        prose = "🔴 **Problem 1: Disk pressure**\nEvidence: disk.percent=99.4"
+
+        assert len(extract_diagnostic_choices(prose)) == 1
+        assert extract_remediation_actions(prose) == []
+        assert extract_remediation_actions(_remediation_reply()) != []
+
 
 class TestRemediationExecution:
     def test_execute_all_runs_only_recommended_sets_and_verification(self):
