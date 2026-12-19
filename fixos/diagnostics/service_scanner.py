@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -318,6 +319,10 @@ class ServiceDataScanner:
         self._docker_usage_failed = False
         self._docker_usage_timed_out = False
         self.scan_warnings: list[str] = []
+        # Entries of the services already checked, so that a caller with a time
+        # limit can use them; ``stop_requested`` ends the scan between services.
+        self.partial_results: list[ServiceDataInfo] = []
+        self.stop_requested = threading.Event()
         self._path_measurements: dict[str, PathMeasurement] = {}
 
     @staticmethod
@@ -459,11 +464,15 @@ class ServiceDataScanner:
         from .cache_discovery import discover_additional_caches
 
         results: list[ServiceDataInfo] = []
+        self.partial_results = []
         for service_type in ServiceType:
+            if self.stop_requested.is_set():
+                return results
             if service_type in self._SKIP_ENUM_SCAN:
                 continue
             service_data = self.scan_service(service_type)
             results.extend(service_data)
+            self.partial_results.extend(service_data)
 
         results = self._deduplicate_cross_service_overlaps(results)
         covered_paths = self._collect_covered_paths(results)
@@ -1229,6 +1238,16 @@ class ServiceDataScanner:
             return os.stat(path).st_dev == root_dev
         except OSError:
             return False
+
+    def get_partial_cleanup_plan(self) -> dict[str, Any] | None:
+        """Stop the running scan and plan only the services already checked."""
+        self.stop_requested.set()
+        checked = list(self.partial_results)
+        if not checked:
+            return None
+        services = self._deduplicate_cross_service_overlaps(checked)
+        services.sort(key=lambda x: x.size_mb, reverse=True)
+        return self._cleaner.get_cleanup_plan(None, services=services)
 
     def get_cleanup_plan(
         self, selected_services: list[str] | None = None

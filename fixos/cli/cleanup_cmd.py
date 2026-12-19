@@ -1697,12 +1697,27 @@ def _run_free_target_mode(
         scan_thread.start()
         scan_thread.join(scan_timeout)
         if scan_thread.is_alive():
+            scanner = scan_box.get("scanner")
+            try:
+                plan = scanner.get_partial_cleanup_plan() if scanner else None
+            except Exception as exc:  # noqa: BLE001 - tier failure must not abort ladder
+                _echo(f"    Nie udało się ułożyć częściowego planu: {type(exc).__name__}: {exc}")
+                plan = None
+            if plan is None:
+                return TierResult(
+                    "safe-service-caches",
+                    attempted=False,
+                    skipped_reason=(
+                        f"skan usług przekroczył limit {scan_timeout:g} s "
+                        "bez częściowego wyniku"
+                    ),
+                )
+            _execute_yes_cleanup(plan, scanner, dry_run=dry_run)
             return TierResult(
                 "safe-service-caches",
-                attempted=False,
-                skipped_reason=(
-                    f"skan usług przekroczył limit {scan_timeout:g} s; "
-                    "pominięto ten szczebel"
+                note=(
+                    f"skan niepełny (limit {scan_timeout:g} s): "
+                    "tylko usługi sprawdzone w tym czasie"
                 ),
             )
         error = scan_box.get("error")
