@@ -1756,6 +1756,7 @@ def _run_free_target_mode(
             list_only=False,
             yes=True,
             days=stale_days,
+            stale_timeout=_free_target.DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS,
         )
         return TierResult(f"state-old-{stale_days}d")
 

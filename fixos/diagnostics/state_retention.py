@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -238,6 +239,8 @@ def scan_stale_state_stores(
     roots: list[Path] | None = None,
     min_bytes: int = DEFAULT_STALE_STORE_MIN_BYTES,
     now: float | None = None,
+    found: list[StaleStateStore] | None = None,
+    stop: threading.Event | None = None,
 ) -> list[StaleStateStore]:
     """Report first-level state stores that are old and large.
 
@@ -251,7 +254,8 @@ def scan_stale_state_stores(
 
     cutoff = (now if now is not None else time.time()) - max(1.0, float(days)) * 86400
     minimum = max(0, int(min_bytes))
-    selected: list[StaleStateStore] = []
+    # A caller with a time limit passes ``found`` to read partial results.
+    selected: list[StaleStateStore] = [] if found is None else found
     for root in roots or [Path("~/.local/state").expanduser(), Path("~/.local/share").expanduser()]:
         if not root.is_dir() or root.is_symlink():
             continue
@@ -260,6 +264,8 @@ def scan_stale_state_stores(
         except OSError:
             continue
         for child in children:
+            if stop is not None and stop.is_set():
+                return selected
             try:
                 measured = measure_tree(child)
             except (OSError, ValueError):
