@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from typing import Any
 
@@ -204,6 +205,25 @@ def _is_interactive_terminal() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
+def _should_prompt_deep(
+    ctx: click.Context | None,
+    *,
+    wants_deep: bool,
+    json_output: bool,
+    no_prompt: bool,
+) -> bool:
+    """Return True only when asking about a slow deep scan is appropriate."""
+    if wants_deep or json_output or no_prompt:
+        return False
+    if ctx is not None and isinstance(ctx.obj, dict) and ctx.obj.get("interactive_mode") is False:
+        return False
+    for env_key in ("FIXOS_NO_PROMPT", "FIXOS_NONINTERACTIVE", "NONINTERACTIVE"):
+        val = os.environ.get(env_key, "").strip().lower()
+        if val not in ("", "0", "false", "no", "off"):
+            return False
+    return _is_interactive_terminal()
+
+
 @click.command("quick")
 @click.option(
     "--hours",
@@ -228,12 +248,23 @@ def _is_interactive_terminal() -> bool:
     is_flag=True,
     help="Dołącz szybką diagnostykę lokalnego potoku autonomii (PR sweep, systemd, budżet CPU).",
 )
+@click.option(
+    "--no-prompt",
+    "--non-interactive",
+    "no_prompt",
+    is_flag=True,
+    default=False,
+    help="Nie pytaj o uruchomienie analizy głębokiej.",
+)
+@click.pass_context
 def quick(
+    ctx: click.Context,
     hours: int,
     json_output: bool,
     deep: bool,
     no_save: bool,
     autonomy: bool,
+    no_prompt: bool,
 ) -> None:
     """Natychmiastowa analiza CPU, RAM, dysku, cache i ostatnich przyrostów.
 
@@ -255,7 +286,12 @@ def quick(
         render_quick_snapshot(snapshot)
 
     wants_deep = deep
-    if not wants_deep and not json_output and _is_interactive_terminal():
+    if _should_prompt_deep(
+        ctx,
+        wants_deep=wants_deep,
+        json_output=json_output,
+        no_prompt=no_prompt,
+    ):
         click.echo()
         wants_deep = click.confirm(
             "Uruchomić teraz analizę głęboką? Może potrwać kilka minut",
