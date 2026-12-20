@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-220",
+  "summary": "Document nvidia host pressure and maintenance rollout",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-220/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".governance/standard-adoption.json",
+    "docs/ANALYSIS/HOST_PRESSURE_MAINTENANCE.md",
+    "docs/README.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "353a89b29ab46211bfa619f7e41eeb2935a977e5",
+    "targetBranch": "main",
+    "outcome": "Record measured host load, the maintenance-only rollout and its verification.",
+    "nonGoals": [
+      "Changing running CI workers or keeping raw process and container logs in Git."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep live host evidence in FixOS operational receipts and index a compact analysis.",
+      "components": [
+        {
+          "name": "docs",
+          "paths": [
+            "docs/ANALYSIS/HOST_PRESSURE_MAINTENANCE.md",
+            "docs/README.md",
+            ".governance/standard-adoption.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the report and its index entry together."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "git diff --check",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Cross-check the report against PortalHub state, UriBus, Cotutorial and the systemd journal."
+      }
+    ]
+  }
+}
