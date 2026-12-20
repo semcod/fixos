@@ -1,0 +1,78 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-245",
+  "summary": "Prevent fixos quick from blocking on interactive deep-analysis prompt",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-245/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/main.py",
+    "fixos/cli/quick_cmd.py",
+    "tests/unit/test_quick_cmd.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "1e5979cee76cfd2d84feb50a5a45b4fb02cb9d6a",
+    "architecture": {
+      "components": [
+        {
+          "name": "quick non-interactive guard",
+          "paths": [
+            "fixos/cli/main.py",
+            "fixos/cli/quick_cmd.py",
+            "tests/unit/test_quick_cmd.py"
+          ]
+        }
+      ],
+      "dataChanges": [],
+      "decision": "Propagate root --no-interactive into click context, add --no-prompt/--non-interactive to fixos quick, and honor non-interactive environment variables before prompting.",
+      "interfaceChanges": [
+        "Optional --no-prompt / --non-interactive CLI flag on fixos quick"
+      ],
+      "responsibilityChanges": false,
+      "rollback": "Revert the commit.",
+      "status": "accepted",
+      "ui": {
+        "evidence": [],
+        "impact": "none",
+        "states": []
+      }
+    },
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 3,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "nonGoals": [
+      "Changing default interactive behavior when no flag or env opt-out is set.",
+      "Changing --json or --deep execution paths."
+    ],
+    "outcome": "fixos quick never blocks on the deep-analysis confirmation prompt when invoked non-interactively.",
+    "runtimeDependencies": [],
+    "targetBranch": "main",
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONPATH=. python3 -m pytest -q tests/unit/test_quick_cmd.py"
+        ],
+        "evidence": "Unit tests verify --no-prompt, --non-interactive, --no-interactive, and env opt-outs skip the prompt."
+      }
+    ]
+  }
+}

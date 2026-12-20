@@ -153,3 +153,37 @@ def test_quick_autonomy_renders_pipeline_section_and_json(monkeypatch):
     json_res = CliRunner().invoke(quick_cmd.quick, ["--autonomy", "--json", "--no-save"])
     assert json_res.exit_code == 0, json_res.output
     assert json.loads(json_res.output)["autonomy"]["status"] == "degraded"
+
+
+def test_quick_skips_deep_prompt_when_non_interactive(monkeypatch):
+    from fixos.cli.main import cli
+
+    monkeypatch.setattr(
+        "fixos.diagnostics.quick_snapshot.collect_quick_snapshot",
+        lambda **kwargs: _snapshot(),
+    )
+    monkeypatch.setattr(quick_cmd, "_is_interactive_terminal", lambda: True)
+    deep_called = []
+    monkeypatch.setattr(
+        quick_cmd,
+        "_run_deep_analysis",
+        lambda: deep_called.append(True),
+    )
+
+    for flag in ("--no-prompt", "--non-interactive"):
+        res = CliRunner().invoke(quick_cmd.quick, [flag, "--no-save"])
+        assert res.exit_code == 0, res.output
+        assert "Uruchomić teraz analizę głęboką?" not in res.output
+
+    root_res = CliRunner().invoke(cli, ["--no-interactive", "quick", "--no-save"])
+    assert root_res.exit_code == 0, root_res.output
+    assert "Uruchomić teraz analizę głęboką?" not in root_res.output
+
+    for env_key in ("FIXOS_NO_PROMPT", "FIXOS_NONINTERACTIVE", "NONINTERACTIVE"):
+        monkeypatch.setenv(env_key, "1")
+        env_res = CliRunner().invoke(quick_cmd.quick, ["--no-save"])
+        monkeypatch.delenv(env_key, raising=False)
+        assert env_res.exit_code == 0, env_res.output
+        assert "Uruchomić teraz analizę głęboką?" not in env_res.output
+
+    assert deep_called == []
