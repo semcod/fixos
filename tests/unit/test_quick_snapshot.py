@@ -441,3 +441,122 @@ def test_disk_critical_alert_on_multi_tb_filesystem_when_nearly_exhausted():
     assert len(disk_alerts) == 1
     assert disk_alerts[0]["severity"] == "critical"
 
+
+
+def test_over_commit_is_a_critical_freeze_risk():
+    resources = _resources()
+    resources["commit"] = {
+        "percent": 179.0,
+        "limit_bytes": 10 * 1024**3,
+        "committed_bytes": 18 * 1024**3,
+    }
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    commit_alerts = [a for a in alerts if a["resource"] == "commit"]
+    assert len(commit_alerts) == 1
+    assert commit_alerts[0]["severity"] == "critical"
+    assert "179%" in commit_alerts[0]["message"]
+
+
+def test_commit_above_warning_is_not_yet_critical():
+    resources = _resources()
+    resources["commit"] = {"percent": 95.0, "limit_bytes": 10, "committed_bytes": 9}
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    commit_alerts = [a for a in alerts if a["resource"] == "commit"]
+    assert [a["severity"] for a in commit_alerts] == ["warning"]
+
+
+def test_over_commit_under_heuristic_overcommit_without_pressure_is_warning():
+    resources = _resources()
+    resources["commit"] = {
+        "percent": 226.0,
+        "limit_bytes": 10 * 1024**3,
+        "committed_bytes": 22 * 1024**3,
+        "overcommit_mode": 0,
+    }
+    resources["pressure"] = {"memory_full_avg10": 0.18, "memory_some_avg10": 0.2}
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    commit_alerts = [a for a in alerts if a["resource"] == "commit"]
+    assert len(commit_alerts) == 1
+    assert commit_alerts[0]["severity"] == "warning"
+    assert "overcommit_mode=0" in commit_alerts[0]["message"]
+
+
+def test_over_commit_under_heuristic_overcommit_with_psi_is_critical():
+    resources = _resources()
+    resources["commit"] = {
+        "percent": 226.0,
+        "limit_bytes": 10 * 1024**3,
+        "committed_bytes": 22 * 1024**3,
+        "overcommit_mode": 0,
+    }
+    resources["pressure"] = {"memory_full_avg10": 12.0, "memory_some_avg10": 20.0}
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    commit_alerts = [a for a in alerts if a["resource"] == "commit"]
+    assert [a["severity"] for a in commit_alerts] == ["critical"]
+
+
+def test_over_commit_under_strict_overcommit_is_critical():
+    resources = _resources()
+    resources["commit"] = {
+        "percent": 179.0,
+        "limit_bytes": 10 * 1024**3,
+        "committed_bytes": 18 * 1024**3,
+        "overcommit_mode": 2,
+    }
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    commit_alerts = [a for a in alerts if a["resource"] == "commit"]
+    assert [a["severity"] for a in commit_alerts] == ["critical"]
+
+
+def test_read_commit_reports_overcommit_mode(monkeypatch, tmp_path):
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("CommitLimit: 1000 kB\nCommitted_AS: 2000 kB\n", encoding="ascii")
+    overcommit = tmp_path / "overcommit_memory"
+    overcommit.write_text("0\n", encoding="ascii")
+    monkeypatch.setattr(quick_snapshot, "MEMINFO_PATH", meminfo)
+    monkeypatch.setattr(quick_snapshot, "OVERCOMMIT_PATH", overcommit)
+
+    commit = quick_snapshot._read_commit(10, 10)
+
+    assert commit["percent"] == 200.0
+    assert commit["overcommit_mode"] == 0
+
+
+def test_memory_pressure_full_is_critical_above_ten_percent():
+    resources = _resources()
+    resources["pressure"] = {
+        "memory_full_avg10": 62.0,
+        "memory_some_avg10": 70.0,
+        "io_full_avg10": 1.0,
+    }
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    pressure_alerts = [a for a in alerts if a["resource"] == "pressure"]
+    assert len(pressure_alerts) == 1
+    assert pressure_alerts[0]["severity"] == "critical"
+
+
+def test_unmeasured_commit_and_pressure_do_not_invent_alerts():
+    alerts = quick_snapshot._alerts(
+        _resources(), {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    assert not [a for a in alerts if a["resource"] in {"commit", "pressure"}]
+
+
+def test_resource_snapshot_reports_commit_and_pressure_keys(monkeypatch):
+    monkeypatch.setattr(quick_snapshot, "_read_commit", lambda total, swap: {"percent": 120.0})
+    monkeypatch.setattr(quick_snapshot, "_read_pressure_avg10", lambda resource, kind="full": 12.0)
+    resources = quick_snapshot._resource_snapshot()
+    assert resources["commit"]["percent"] == 120.0
+    assert resources["pressure"]["memory_full_avg10"] == 12.0

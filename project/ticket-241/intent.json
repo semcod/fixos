@@ -1,0 +1,71 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-241",
+  "summary": "Repair test-ubuntu when the kernel.org apt mirror is unreachable",
+  "workstream": "governance",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-241/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".github/workflows/multi-system-tests.yml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "d4476c11089f29c9e75b898c7e8130aacffdb96f",
+    "architecture": {
+      "components": [
+        {
+          "name": "Ubuntu CI image build",
+          "paths": [
+            ".github/workflows/multi-system-tests.yml"
+          ]
+        }
+      ],
+      "dataChanges": [],
+      "decision": "Build docker/ubuntu/Dockerfile with the default Ubuntu servers first and use the existing kernel.org mirror variant only when that build fails.",
+      "interfaceChanges": [],
+      "responsibilityChanges": false,
+      "rollback": "Revert the workflow step.",
+      "status": "accepted",
+      "ui": {
+        "evidence": [],
+        "impact": "none",
+        "states": []
+      }
+    },
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "nonGoals": [
+      "No change to docker/** or other distribution jobs."
+    ],
+    "outcome": "test-ubuntu no longer depends on the unreachable kernel.org apt mirror.",
+    "runtimeDependencies": [],
+    "targetBranch": "main",
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "docker build -f docker/ubuntu/Dockerfile -t fixos-test:ubuntu ."
+        ],
+        "evidence": "Image builds with the default Ubuntu servers."
+      }
+    ]
+  }
+}

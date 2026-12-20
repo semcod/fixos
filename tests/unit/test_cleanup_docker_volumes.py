@@ -74,7 +74,7 @@ def test_lists_name_project_age_and_sorts_by_size(monkeypatch):
     ]
     assert found[0]["project"] == "llmass" and round(found[0]["age_days"]) == 372
     assert found[2]["size_known"] is False
-    assert [c["protected"] for c in found] == [False, True, False]
+    assert [c["protected"] for c in found] == [False, True, True]
 
 
 def test_match_and_days_filter(monkeypatch):
@@ -94,7 +94,19 @@ def test_yes_never_removes_data_looking_volumes(monkeypatch):
     removed = [c[3] for c in docker.calls if c[:3] == ["docker", "volume", "rm"]]
     assert result.exit_code == 0
     assert "ifuri-onedev_mirror-data" not in removed
-    assert set(removed) == {"llmass_huggingface-cache", "chat_ollama_data"}
+    assert "chat_ollama_data" not in removed
+    assert set(removed) == {"llmass_huggingface-cache"}
+
+
+def test_include_data_opt_in_removes_protected_volumes(monkeypatch):
+    docker = FakeDocker()
+    monkeypatch.setattr(space, "_run_cmd", docker)
+
+    result = _invoke(volumes._cleanup_docker_volumes, False, False, False, True, include_data=True)
+
+    removed = [c[3] for c in docker.calls if c[:3] == ["docker", "volume", "rm"]]
+    assert result.exit_code == 0
+    assert set(removed) == {"llmass_huggingface-cache", "ifuri-onedev_mirror-data", "chat_ollama_data"}
 
 
 def test_volume_in_use_at_removal_time_is_skipped(monkeypatch):
@@ -137,9 +149,20 @@ def test_full_analysis_never_prunes_volumes(monkeypatch):
 
 
 def test_app_data_volumes_are_protected():
-    for name in ("mcp_openwebui-data", "proxy_open-webui-data", "n8n_storage", "mcp_git-repo-storage"):
+    for name in (
+        "mcp_openwebui-data",
+        "proxy_open-webui-data",
+        "n8n_storage",
+        "mcp_git-repo-storage",
+        "chat_ollama_data",
+        "polycell-plan-009_pgdata",
+        "deploy_oqllm-data",
+        "shs-e2e_ledger",
+        "twin-campus_student1-browser",
+        "subactor-digital-twin-runtime_clickhouse-data",
+    ):
         assert volumes._DATA_TOKENS.search(name), name
-    for name in ("llmass_huggingface-cache", "chat_ollama_data", "if-uri_trivy-cache"):
+    for name in ("llmass_huggingface-cache", "if-uri_trivy-cache"):
         assert not volumes._DATA_TOKENS.search(name), name
 
 

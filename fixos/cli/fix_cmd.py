@@ -4,6 +4,7 @@ Fix command for fixOS CLI - diagnostics and repair session with LLM
 
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -16,9 +17,39 @@ from fixos.cli.shared import BANNER, add_common_options, add_shared_options
 from fixos.config import FixOsConfig, interactive_provider_setup
 from fixos.constants import (
     DEFAULT_SESSION_TIMEOUT,
+    DISK_USAGE_CRITICAL,
     MAX_FIXES_DEFAULT,
     MAX_SEARCH_QUERY_LENGTH,
 )
+
+PRESERVE_IDE_OVERRIDES: dict[str, bool] = {
+    "clean_jetbrains": False,
+    "clean_user_cache": False,
+    "clean_build_cache": False,
+    "clean_projects_old": False,
+    "clean_trash": False,
+    "clean_services": True,
+}
+
+
+def apply_preserve_ide_profile(
+    values: Mapping[str, Any], explicit: set[str] | None = None
+) -> dict[str, Any]:
+    """Overlay the IDE-preserving cleanup profile on auto-cleanup flags.
+
+    The profile keeps the caches an IDE or editor relies on (JetBrains
+    indices, shared user caches, generic build caches, stale project
+    artifacts and the trash) while still allowing service-data cleanup, so an
+    autonomous storage guard can reclaim Docker/Ollama data instead of
+    reclaiming nothing. Flags explicitly provided on the command line are
+    preserved, so an operator can still override any profile value.
+    """
+    explicit = explicit or set()
+    result = dict(values)
+    for name, value in PRESERVE_IDE_OVERRIDES.items():
+        if name not in explicit:
+            result[name] = value
+    return result
 
 
 def _collect_diagnostics(
@@ -441,6 +472,13 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
     help="Ogranicz rozmiar logów systemd journald (vacuum)",
 )
 @click.option(
+    "--syslog/--no-syslog",
+    "clean_syslog",
+    default=False,
+    show_default=True,
+    help="Usuń stare rotacje sysloga (/var/log/syslog.[0-9]*) przez sudo -n",
+)
+@click.option(
     "--services/--no-services",
     "clean_services",
     default=False,
@@ -452,7 +490,7 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
     "triage_on_pressure",
     default=False,
     show_default=True,
-    help="Wykonaj ograniczoną diagnostykę przyczyn (duże pliki, usunięte otwarte deskryptory, stany D/Z), gdy po czyszczeniu utrzymuje się presja dyskowa",
+    help="Zbadaj przyczyny krytycznego zapełnienia / także po osiągnięciu celu wolnego miejsca.",
 )
 @click.option(
     "--state-retention-on-pressure/--no-state-retention-on-pressure",
@@ -466,7 +504,18 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
     "close_idle_apps",
     default=False,
     show_default=True,
-    help="Zamknij bezczynne długodziałające aplikacje GUI zgłoszone przy krytycznym RAM/swap",
+    help="Zamknij bezczynne długodziałające aplikacje GUI zgłoszone przy krytycznym RAM/swap/commit/PSI",
+)
+@click.option(
+    "--preserve-ide",
+    "preserve_ide",
+    is_flag=True,
+    default=False,
+    help=(
+        "Profil chroniący stan IDE: wyłącza cache JetBrains, user-cache, "
+        "build-cache, projects-old i kosz, ale zostawia czyszczenie usług "
+        "(Docker/Ollama/apt itp.)"
+    ),
 )
 @click.option(
     "--retention",
@@ -515,10 +564,12 @@ def auto_cmd(
     clean_docker_build_cache,
     free_gb,
     clean_journal,
+    clean_syslog,
     clean_services,
     triage_on_pressure,
     state_retention_on_pressure,
     close_idle_apps,
+    preserve_ide,
     retention,
     modules,
     max_fixes,
@@ -541,6 +592,7 @@ def auto_cmd(
       fixos auto --dry-run            # podgląd akcji bez usuwania plików
       fixos auto --retention 12h      # czyść /tmp starsze niż 12 godzin
       fixos auto --services           # dołącz skanowanie usług (Docker/npm/cargo)
+      fixos auto --preserve-ide       # chroń stan IDE, ale czyść bezpieczne usługi
       fixos auto --json               # wynik maszynowy JSON
     """
     import math
@@ -549,6 +601,34 @@ def auto_cmd(
 
     if not math.isfinite(free_gb):
         raise click.BadParameter("Cel musi być skończoną liczbą dodatnią", param_hint="--free-gb")
+
+    if preserve_ide:
+        from click.core import ParameterSource
+
+        ctx = click.get_current_context(silent=True)
+        explicit = {
+            name
+            for name in PRESERVE_IDE_OVERRIDES
+            if ctx is not None
+            and ctx.get_parameter_source(name) == ParameterSource.COMMANDLINE
+        }
+        normalized = apply_preserve_ide_profile(
+            {
+                "clean_jetbrains": clean_jetbrains,
+                "clean_user_cache": clean_user_cache,
+                "clean_build_cache": clean_build_cache,
+                "clean_projects_old": clean_projects_old,
+                "clean_trash": clean_trash,
+                "clean_services": clean_services,
+            },
+            explicit,
+        )
+        clean_jetbrains = normalized["clean_jetbrains"]
+        clean_user_cache = normalized["clean_user_cache"]
+        clean_build_cache = normalized["clean_build_cache"]
+        clean_projects_old = normalized["clean_projects_old"]
+        clean_trash = normalized["clean_trash"]
+        clean_services = normalized["clean_services"]
 
     from fixos.cli._auto_cleanup import (
         cleanup_additional_caches,
@@ -561,6 +641,7 @@ def auto_cmd(
         _cleanup_jetbrains,
         _cleanup_journal,
         _cleanup_snap_old,
+        _cleanup_syslog,
         _cleanup_thumbnails,
         _cleanup_tmp,
         _cleanup_trash,
@@ -614,6 +695,7 @@ def auto_cmd(
 
     tmp_days = parse_retention_days(retention, default_days=1.0)
     steps_executed: list[str] = []
+    service_scan_warnings: list[str] = []
     target_free_bytes = int(free_gb * 1024**3)
     current_free_bytes = before_free_bytes
 
@@ -804,6 +886,24 @@ def auto_cmd(
                 steps_executed.append("journal")
                 refresh_free_bytes()
 
+            if clean_syslog and needs_cleanup():
+                if not json_output:
+                    click.echo(
+                        click.style(
+                            "\n[+] Czyszczenie starych rotacji sysloga...",
+                            fg="cyan",
+                            bold=True,
+                        )
+                    )
+                _cleanup_syslog(
+                    json_output=False,
+                    dry_run=dry_run,
+                    list_only=False,
+                    yes=yes,
+                )
+                steps_executed.append("syslog")
+                refresh_free_bytes()
+
             if clean_trash and needs_cleanup():
                 if not json_output:
                     click.echo(
@@ -854,6 +954,14 @@ def auto_cmd(
                     )
                 scanner = ServiceDataScanner()
                 plan = scanner.get_cleanup_plan()
+                for warning in plan.get("warnings") or []:
+                    text = str(warning).strip()
+                    if not text:
+                        continue
+                    if text not in service_scan_warnings:
+                        service_scan_warnings.append(text)
+                    if not json_output:
+                        click.echo(click.style(f"⚠️  {text}", fg="yellow", bold=True))
                 _execute_yes_cleanup(plan, scanner, dry_run=dry_run)
                 steps_executed.append("services")
                 refresh_free_bytes()
@@ -994,9 +1102,10 @@ def auto_cmd(
     after_usage = shutil.disk_usage("/")
     after_free_bytes = after_usage.free
     after_memory = capture_memory_snapshot()
-    root_freed_bytes = 0 if dry_run else max(0, after_free_bytes - before_free_bytes)
+    ran_actions = not dry_run and bool(steps_executed or report.fixes_applied)
+    root_freed_bytes = max(0, after_free_bytes - before_free_bytes) if ran_actions else 0
     tmp_freed_bytes = 0
-    if tmp_separate_mount and not dry_run:
+    if tmp_separate_mount and ran_actions:
         try:
             tmp_freed_bytes = max(0, shutil.disk_usage("/tmp").free - before_tmp_free_bytes)
         except OSError:
@@ -1005,9 +1114,8 @@ def auto_cmd(
     freed_bytes = root_freed_bytes
     goal_reached = after_free_bytes >= target_free_bytes
     disk_pressure_remaining = (
-        not goal_reached
-        and (after_usage.total - after_free_bytes) / after_usage.total >= 0.95
-        if after_usage.total else False
+        after_usage.total > 0
+        and (after_usage.total - after_free_bytes) * 100 >= after_usage.total * DISK_USAGE_CRITICAL
     )
     unresolved_pressure_triage: dict[str, Any] | None = None
     if disc and triage_on_pressure and (not dry_run) and disk_pressure_remaining:
@@ -1047,6 +1155,7 @@ def auto_cmd(
         ),
         "mode": "llm" if use_llm else "heuristic_no_llm",
         "steps_executed": steps_executed,
+        "service_scan_warnings": service_scan_warnings,
         "fixes_applied": len(report.fixes_applied),
         "problems_found": len(report.problems_found),
         "problems": [str(problem) for problem in report.problems_found],
@@ -1122,10 +1231,13 @@ def auto_cmd(
             f"{_format_bytes(after_memory['swap_used_bytes'])}"
         )
     if not dry_run and (disk_pressure_remaining or not goal_reached):
+        warning = (
+            f"Zapełnienie / nadal wynosi co najmniej {DISK_USAGE_CRITICAL}%."
+            if disk_pressure_remaining
+            else "Cel wolnego miejsca w / pozostaje nieosiągnięty."
+        )
         click.echo(click.style(
-            "  UWAGA: czyszczenie nie rozwiązało problemu miejsca w /. "
-            "Dane użytkownika pozostają chronione. "
-            "Sprawdź największe kategorie: fixos scan --disc",
+            f"  UWAGA: {warning} Sprawdź największe kategorie poleceniem fixos scan --disc.",
             fg="yellow",
         ))
         if unresolved_pressure_triage:

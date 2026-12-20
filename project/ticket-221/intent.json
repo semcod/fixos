@@ -1,0 +1,102 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-221",
+  "summary": "Add privileged syslog/snap/journal cleanup tiers and Planfile 503 recovery plugin",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-221/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_free_target.py",
+    "fixos/cli/_cleanup_space.py",
+    "fixos/cli/cleanup_cmd.py",
+    "fixos/cli/fix_cmd.py",
+    "fixos/cli/quickfix_cmd.py",
+    "fixos/core/service_cleanup_usecase.py",
+    "fixos/plugins/builtin/autonomy.py",
+    "fixos/plugins/registry.py",
+    "fixos/poa_registry.py",
+    "tests/unit/test_autonomy_planfile_plugin.py",
+    "tests/unit/test_cleanup_free_target.py",
+    "tests/unit/test_service_cleanup_usecase.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "848f7f4417d2df810f7f0b4ff1875192cf20bf62",
+    "outcome": "fixos cleanup executes privileged journalctl/snap/syslog cleanup tiers when non-interactive sudo is available or --privileged is set, fixos auto/cleanup support --syslog, and the builtin autonomy plugin surfaces Planfile /tickets/discovery 503 ticket_index_stale stalls with bounded docker restart recovery.",
+    "complexity": "L",
+    "estimatedMinutes": 81,
+    "budgets": {
+      "maxImplementationFiles": 12,
+      "maxAffectedComponents": 4,
+      "maxPublicInterfaceChanges": 3,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Modifying active /var/log/syslog or disabling snap revisions automatically without --yes/--privileged.",
+      "Modifying host sudoers configuration or Planfile container internals."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Reuse existing _cleanup_space and _cleanup_free_target ladder stages for non-interactive sudo -n privileged tiers and syslog rotation cleanup, and add a fail-open builtin autonomy DiagnosticPlugin wired through PluginRegistry and CANONICAL_OPERATIONS.",
+      "components": [
+        {
+          "name": "privileged-cleanup-ladder",
+          "paths": [
+            "fixos/cli/_cleanup_free_target.py",
+            "fixos/cli/_cleanup_space.py",
+            "fixos/cli/cleanup_cmd.py",
+            "fixos/cli/fix_cmd.py",
+            "fixos/core/service_cleanup_usecase.py",
+            "tests/unit/test_cleanup_free_target.py",
+            "tests/unit/test_service_cleanup_usecase.py"
+          ]
+        },
+        {
+          "name": "autonomy-planfile-plugin",
+          "paths": [
+            "fixos/plugins/builtin/autonomy.py",
+            "fixos/plugins/registry.py",
+            "fixos/cli/quickfix_cmd.py",
+            "fixos/poa_registry.py",
+            "tests/unit/test_autonomy_planfile_plugin.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Added --syslog and --privileged/--no-privileged options to fixos cleanup, --syslog to fixos auto, --yes to fixos quickfix, and registered plugin:autonomy in CANONICAL_OPERATIONS."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-221 commits; defaults preserve 7 unprivileged cleanup tiers when neither --yes nor --privileged is passed, and plugin:autonomy fails open when Planfile is unreachable."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_cleanup_free_target.py tests/unit/test_service_cleanup_usecase.py tests/unit/test_autonomy_planfile_plugin.py tests/unit/test_poa_registry.py",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Privileged free-target tiers run cleanly with sudo -n on --yes/--privileged, rotated syslog cleanup excludes active syslog, and the autonomy plugin detects Planfile 503 ticket_index_stale and provides docker restart --time 30 remediation."
+      }
+    ]
+  }
+}

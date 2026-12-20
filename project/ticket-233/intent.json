@@ -1,0 +1,67 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-233",
+  "summary": "Report disk pressure independently of the auto free-space target",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-233/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/fix_cmd.py",
+    "tests/unit/test_auto_target_and_problems.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "b5f81f0c3db2ce13d255a27f563d9274c3378c09",
+    "targetBranch": "main",
+    "outcome": "Report critical root disk pressure and measured reclaim accurately when the requested free-space target is already met.",
+    "nonGoals": ["Change the free-space target, cleanup stages, or disk pressure threshold."],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Calculate disk pressure from the final root usage and condition reclaim reporting on actions taken.",
+      "components": [
+        {
+          "name": "auto-cleanup-report",
+          "paths": ["fixos/cli/fix_cmd.py", "tests/unit/test_auto_target_and_problems.py"]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {"impact": "none", "states": [], "evidence": []},
+      "rollback": "Revert the ticket commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": ["python -m pytest -q tests/unit/test_auto_target_and_problems.py tests/unit/test_auto_cleanup.py"],
+        "evidence": "At critical utilization with a met free-space goal, cleanup remains skipped and explicit triage runs."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": ["python -m pytest -q tests/unit/test_auto_target_and_problems.py tests/unit/test_autonomous_resilience.py"],
+        "evidence": "A simulated increase between measurements is reported as zero reclaim on a no-action run."
+      }
+    ]
+  }
+}

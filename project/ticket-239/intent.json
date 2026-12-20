@@ -1,0 +1,89 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-239",
+  "summary": "Keep diagnosis menu choices for emoji-prefixed headings",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-239/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/agent/session_core.py",
+    "tests/unit/test_core.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "82a0e4b62c4eb6f3c76c56ae544e72fcebd3b5f5",
+    "architecture": {
+      "components": [
+        {
+          "name": "HITL session diagnosis parsing",
+          "paths": [
+            "fixos/agent/session_core.py",
+            "tests/unit/test_core.py"
+          ]
+        }
+      ],
+      "dataChanges": [],
+      "decision": "Normalize known severity markers at the existing diagnosis heading parser boundary, then reuse existing DiagnosticChoice construction, deduplication, and remediation-plan separation; add focused regression tests in the existing unit test module.",
+      "interfaceChanges": [],
+      "responsibilityChanges": false,
+      "rollback": "Revert the scoped changes to fixos/agent/session_core.py and tests/unit/test_core.py; no data migration or dependency rollback is required.",
+      "status": "accepted",
+      "ui": {
+        "evidence": [],
+        "impact": "none",
+        "states": []
+      }
+    },
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "complexity": "XS",
+    "estimatedMinutes": 8,
+    "nonGoals": [
+      "No changes to remediation execution, approvals, or validation semantics.",
+      "No new runtime dependencies or public interfaces.",
+      "No UI changes or changes outside the frozen application paths."
+    ],
+    "outcome": "Extend the existing diagnosis heading normalization in fixos/agent/session_core.py to recognize known emoji-prefixed severity markers, yielding numbered diagnostic choices for prose-only replies while preserving structured remediation parsing and validation.",
+    "runtimeDependencies": [],
+    "targetBranch": "main",
+    "validation": [
+      {
+        "commands": [
+          "pytest -q tests/unit/test_core.py -k 'diagnosis_only_reply or emoji_prefixed'"
+        ],
+        "criterion": "AC-1",
+        "evidence": "Regression test covers a prose-only reply with an emoji-prefixed Problem heading and asserts numbered, selectable diagnostic follow-ups."
+      },
+      {
+        "commands": [
+          "pytest -q tests/unit/test_core.py -k 'diagnosis_only_reply or remediation_menu or structured_remediation'"
+        ],
+        "criterion": "AC-2",
+        "evidence": "Existing plain-heading, deduplication, severity, and remediation-menu coverage remains green after the parser normalization change."
+      },
+      {
+        "commands": [
+          "pytest -q tests/unit/test_core.py -k 'structured_remediation or remediation_menu'"
+        ],
+        "criterion": "AC-3",
+        "evidence": "Tests assert prose remains a non-executable diagnostic choice and remediation execution still requires a separately validated structured plan."
+      }
+    ]
+  }
+}

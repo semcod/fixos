@@ -1,0 +1,96 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-217",
+  "summary": "quick: treat swap, commit and memory pressure as freeze risk and let the watch guard act on swap",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-217/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/quick_snapshot.py",
+    "fixos/watch.py",
+    "fixos/uribus_sink.py",
+    "tests/unit/test_quick_snapshot.py",
+    "tests/unit/test_watch_memory_guard.py",
+    "tests/unit/test_uribus_sink.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "935f56d6674e7f20725a6dbe0f43b53b98c66f38",
+    "outcome": "fixos quick reports over-commit and memory PSI as freeze risk, and the watch guard remediates critical swap/commit/pressure instead of only disk and RAM.",
+    "complexity": "M",
+    "estimatedMinutes": 55,
+    "budgets": {
+      "maxImplementationFiles": 6,
+      "maxAffectedComponents": 3,
+      "maxPublicInterfaceChanges": 2,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Changing the existing disk, RAM or CPU thresholds.",
+      "Killing processes or changing oomd/journald host configuration.",
+      "Changing the remediation ladder itself."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Measure commit and PSI in the existing resource snapshot, add their alerts beside the swap alert, and widen the existing cooldown-gated remediation predicate to the signals that actually precede a freeze.",
+      "components": [
+        {
+          "name": "quick-diagnostics",
+          "paths": [
+            "fixos/diagnostics/quick_snapshot.py",
+            "tests/unit/test_quick_snapshot.py"
+          ]
+        },
+        {
+          "name": "watch-guard",
+          "paths": [
+            "fixos/watch.py",
+            "tests/unit/test_watch_memory_guard.py"
+          ]
+        },
+        {
+          "name": "uribus-sink",
+          "paths": [
+            "fixos/uribus_sink.py",
+            "tests/unit/test_uribus_sink.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "resources.commit and resources.pressure are new keys in the fixos-quick-snapshot-v1 payload."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-217 commit; the new keys are additive and no existing key changes."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_quick_snapshot.py tests/unit/test_watch_memory_guard.py",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "The over-commit and PSI alerts are critical above their thresholds, unmeasured signals create no alert, and the watch guard remediates only critical swap/commit/pressure/disk/RAM alerts under its cooldown."
+      }
+    ]
+  }
+}

@@ -239,3 +239,9 @@ def test_cleanup_services_cyclomatic_complexity_reduced_below_20():
         n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "cleanup_services"
     )
     assert _cyclomatic_complexity(func) < 20
+
+
+def test_resolve_cleanup_route_supports_syslog_space_action():
+    route = resolve_cleanup_route(CleanupCliRequest(syslog_cleanup=True))
+    assert route.kind == "space_action"
+    assert route.action_name == "syslog"

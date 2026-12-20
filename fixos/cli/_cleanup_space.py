@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -562,6 +563,40 @@ def _snap_disabled_revisions() -> list[dict] | None:
     return candidates
 
 
+def _with_sudo_mode(command: list[str], *, noninteractive: bool) -> list[str]:
+    """Use non-interactive `sudo -n` when running unattended (`--yes`)."""
+    if noninteractive and command[:1] == ["sudo"] and command[:2] != ["sudo", "-n"]:
+        return ["sudo", "-n", *command[1:]]
+    return list(command)
+
+
+def _ensure_snap_refresh_retain(
+    target: int = 2, *, dry_run: bool = False, yes: bool = False
+) -> tuple[bool, str]:
+    """Cap `snap set system refresh.retain` to ``target`` revisions when higher."""
+    try:
+        current = _run_cmd(["snap", "get", "system", "refresh.retain"], timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+    if current.returncode == 0:
+        raw_val = (current.stdout or "").strip()
+        if raw_val.isdigit() and int(raw_val) <= target:
+            return True, f"refresh.retain={raw_val}"
+    elif "not set" not in (current.stderr or "").lower():
+        detail = (current.stderr or current.stdout or "snap niedostępny").strip()[:200]
+        return False, detail
+    cmd = [*(_with_sudo_mode(["sudo"], noninteractive=yes)), "snap", "set", "system", f"refresh.retain={target}"]
+    if dry_run:
+        return True, f"symulacja: {' '.join(cmd)}"
+    try:
+        applied = _run_cmd(cmd, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+    if applied.returncode == 0:
+        return True, f"ustawiono refresh.retain={target}"
+    return False, (applied.stderr or applied.stdout or "błąd").strip()[:200]
+
+
 def _cleanup_snap_old(
     json_output: bool, dry_run: bool, list_only: bool, yes: bool
 ) -> None:
@@ -579,8 +614,9 @@ def _cleanup_snap_old(
     _display_candidates("WYŁĄCZONE REWIZJE SNAP:", candidates)
     if list_only:
         return
+    commands = [_with_sudo_mode(item["command"], noninteractive=yes) for item in candidates]
     if dry_run:
-        _show_dry_run_commands([item["command"] for item in candidates])
+        _show_dry_run_commands(commands)
         return
     selected = (
         list(range(len(candidates)))
@@ -596,7 +632,7 @@ def _cleanup_snap_old(
     for index in selected:
         item = candidates[index]
         try:
-            result = _run_cmd(item["command"], timeout=300)
+            result = _run_cmd(commands[index], timeout=300)
             ok = result.returncode == 0
             detail = (result.stderr or result.stdout or "").strip()[:200]
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -608,6 +644,104 @@ def _cleanup_snap_old(
                 fg=style,
             )
         )
+
+
+_SYSLOG_ROTATION_RE = re.compile(r"^syslog\.[0-9]+(?:\.(?:gz|xz|bz2|zst))?$")
+
+
+def _syslog_rotation_candidates(log_dir: Path = Path("/var/log")) -> list[dict]:
+    """Return rotated `/var/log/syslog.<N>*` files, never active `/var/log/syslog`."""
+    try:
+        entries = sorted(log_dir.iterdir(), key=lambda p: p.name)
+    except OSError:
+        return []
+    candidates: list[dict] = []
+    for entry in entries:
+        if entry.is_symlink() or not _SYSLOG_ROTATION_RE.fullmatch(entry.name):
+            continue
+        try:
+            if not entry.is_file():
+                continue
+            size_bytes = entry.stat().st_size
+        except OSError:
+            continue
+        candidates.append(
+            {
+                "description": entry.name,
+                "path": entry,
+                "size_bytes": size_bytes,
+                "note": str(entry),
+                "command": ["sudo", "rm", "-f", "--", str(entry)],
+            }
+        )
+    return candidates
+
+
+def _cleanup_syslog(
+    json_output: bool,
+    dry_run: bool,
+    list_only: bool,
+    yes: bool,
+    *,
+    log_dir: Path = Path("/var/log"),
+) -> None:
+    """Remove rotated `/var/log/syslog.<N>*` files, keeping active `syslog` untouched."""
+    candidates = _syslog_rotation_candidates(log_dir=log_dir)
+    if json_output:
+        _echo_json(
+            {
+                "candidates": [
+                    {
+                        "description": item["description"],
+                        "path": str(item["path"]),
+                        "size_bytes": item["size_bytes"],
+                        "command": _with_sudo_mode(item["command"], noninteractive=yes),
+                    }
+                    for item in candidates
+                ]
+            }
+        )
+        return
+    if not candidates:
+        click.echo(click.style("Brak starych rotacji sysloga.", fg="green"))
+        return
+    _display_candidates("STARE ROTACJE SYSLOGA:", candidates)
+    if list_only:
+        return
+    if dry_run:
+        _show_dry_run_commands(
+            [_with_sudo_mode(item["command"], noninteractive=yes) for item in candidates]
+        )
+        return
+    selected = (
+        list(range(len(candidates)))
+        if yes
+        else _choose(candidates, "Numery rotacji do usunięcia (np. 1,3-5, all)")
+    )
+    if not selected:
+        click.echo("Pominięto.")
+        return
+    if not yes and not _confirm_remove():
+        click.echo("Anulowano.")
+        return
+    sudo = ["sudo", "-n"] if yes else ["sudo"]
+    paths = [str(candidates[idx]["path"]) for idx in selected]
+    try:
+        result = _run_cmd([*sudo, "rm", "-f", "--", *paths], timeout=120)
+        ok = result.returncode == 0
+        detail = (result.stderr or result.stdout or "").strip()[:200]
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        ok, detail = False, str(exc)
+    if ok:
+        freed = sum(candidates[idx]["size_bytes"] for idx in selected)
+        click.echo(
+            click.style(
+                f"Usunięto {len(selected)} rotacji sysloga ({_format_bytes(freed)}).",
+                fg="green",
+            )
+        )
+    else:
+        click.echo(click.style(f"Błąd usuwania syslog: {detail or 'błąd'}", fg="red"))
 
 
 # ── systemd journal ──────────────────────────────────────────────────────
@@ -2422,6 +2556,32 @@ def _cleanup_build_caches(
 # ── date-partitioned state stores ────────────────────────────────────────
 
 
+def _scan_within(timeout: float | None, scan) -> tuple[list, bool]:
+    """Run a report-only ``scan(found, stop)``; return its results and completeness.
+
+    Without a limit the scan runs in this thread. With one, a scan that is still
+    running is asked to stop and only what it has found so far is returned.
+    """
+    if timeout is None:
+        return scan(None, None), True
+    found: list = []
+    errors: list[BaseException] = []
+    stop = threading.Event()
+
+    def _run() -> None:
+        try:
+            scan(found, stop)
+        except Exception as exc:  # noqa: BLE001 - reported to the caller below
+            errors.append(exc)
+
+    worker = threading.Thread(target=_run, name="fixos-report-scan", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    complete = not worker.is_alive() and not errors
+    stop.set()
+    return sorted(list(found), key=lambda item: item.bytes, reverse=True), complete
+
+
 def _cleanup_state_old(
     json_output: bool,
     dry_run: bool,
@@ -2429,10 +2589,14 @@ def _cleanup_state_old(
     yes: bool,
     days: int = DEFAULT_STATE_OLD_DAYS,
     roots: list[Path] | None = None,
+    stale_min_bytes: int | None = None,
+    stale_timeout: float | None = None,
 ) -> None:
     """Remove YYYY/MM/DD partitions of application state stores older than `days`."""
     from fixos.diagnostics.state_retention import (
+        DEFAULT_STALE_STORE_MIN_BYTES,
         remove_old_partitions,
+        scan_stale_state_stores,
         scan_state_retention,
     )
 
@@ -2441,6 +2605,13 @@ def _cleanup_state_old(
     except ValueError as exc:
         click.echo(click.style(f"Błąd: {exc}", fg="red"))
         return
+    minimum = DEFAULT_STALE_STORE_MIN_BYTES if stale_min_bytes is None else max(0, int(stale_min_bytes))
+    stale_stores, stale_complete = _scan_within(
+        stale_timeout,
+        lambda found, stop: scan_stale_state_stores(
+            int(days), roots=roots, min_bytes=minimum, found=found, stop=stop
+        ),
+    )
     candidates = [
         {
             "description": str(store.path),
@@ -2476,6 +2647,9 @@ def _cleanup_state_old(
                 for c in candidates
             ],
             "total_bytes": sum(c["size_bytes"] for c in candidates),
+            "stale_stores": [store.as_dict() for store in stale_stores],
+            "stale_total_bytes": sum(store.bytes for store in stale_stores),
+            "stale_complete": stale_complete,
         })
         return
 
@@ -2486,12 +2660,40 @@ def _cleanup_state_old(
                 fg="green",
             )
         )
-        return
+    else:
+        _display_candidates(
+            f"Magazyny stanu z partycjami dziennymi starszymi niż {days} dni:", candidates
+        )
 
-    _display_candidates(
-        f"Magazyny stanu z partycjami dziennymi starszymi niż {days} dni:", candidates
-    )
-    if list_only:
+    if not stale_complete:
+        click.echo(
+            click.style(
+                f"Pomiar starych magazynów niepełny (limit {stale_timeout:g} s); "
+                "pełny: fixos cleanup --state-old --list.",
+                fg="yellow",
+            )
+        )
+    if stale_stores:
+        click.echo(
+            click.style(
+                f"Stare magazyny stanu bez partycji dziennych (> {days} dni, tylko przegląd):",
+                fg="cyan",
+                bold=True,
+            )
+        )
+        for store in stale_stores[:20]:
+            click.echo(
+                f"  {store.path}: {_format_bytes(store.bytes)} · {store.age_days:.0f} dni"
+            )
+        if len(stale_stores) > 20:
+            click.echo(f"  ... i {len(stale_stores) - 20} więcej")
+        click.echo(
+            click.style(
+                "  Nie usuwam ich automatycznie; wybierz świadomie poza tym trybem.",
+                fg="yellow",
+            )
+        )
+    if list_only or not candidates:
         return
 
     selected = (

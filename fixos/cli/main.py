@@ -87,6 +87,8 @@ def cli(ctx, dry_run, interactive_mode, version) -> None:
         click.echo(f"fixos v{__version__}")
         return
 
+    ctx.ensure_object(dict)["interactive_mode"] = interactive_mode
+
     if ctx.invoked_subcommand is None:
         _print_welcome()
         import sys

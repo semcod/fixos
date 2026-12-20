@@ -295,6 +295,120 @@ def test_docker_used_refs_parses_names_and_digests(monkeypatch):
     assert used == ({"abc123"}, {"postgres:16-alpine"})
 
 
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Tokyo"])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2026-12-18 19:15:36 +0100 CET", 1797617736.0),
+        ("2026-12-18 18:15:36 +0000 UTC", 1797617736.0),
+        ("2026-08-01 12:00:00 +0200 CEST", 1785578400.0),
+        ("N/A", 0.0),
+        ("", 0.0),
+    ],
+)
+def test_docker_created_is_read_in_its_own_zone(monkeypatch, zone, value, expected):
+    import fixos.cli._cleanup_free_target as target
+
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", zone)
+        if hasattr(time, "tzset"):
+            time.tzset()
+        result = target._parse_docker_created(value)
+    if hasattr(time, "tzset"):
+        time.tzset()
+    assert result == expected
+
+
+OLD = "2026-01-02 10:00:00 +0100 CET"
+
+
+def _fake_docker(monkeypatch, images, *, containers=(), local_only=(), refuse=()):
+    """Serve ``images`` as ``(id, name, created)`` and record removals."""
+    import fixos.cli._cleanup_free_target as target
+
+    removed: list[str] = []
+
+    def fake(args, timeout=30):
+        if args[0] == "ps":
+            return True, "\n".join(containers)
+        if args[0] == "images":
+            assert "--no-trunc" in args
+            return True, "\n".join("\t".join(row) for row in images)
+        if args[:2] == ["image", "inspect"]:
+            return True, "\n".join(
+                f"{image}\t{0 if image in local_only else 1}" for image in args[4:]
+            )
+        assert args[0] == "rmi" and "-f" not in args and "--force" not in args
+        if set(args[1:]) & set(refuse):
+            return False, "conflict: image is being used"
+        removed.extend(args[1:])
+        return True, ""
+
+    monkeypatch.setattr(target, "docker_call", fake)
+    return target.docker_remove_unused_old_images, removed
+
+
+def _image(digit: str) -> str:
+    return "sha256:" + digit * 64
+
+
+def test_docker_old_images_go_and_new_or_local_ones_stay(monkeypatch):
+    fresh = time.strftime("%Y-%m-%d %H:%M:%S +0000 UTC", time.gmtime())
+    remove, removed = _fake_docker(
+        monkeypatch,
+        [
+            (_image("a"), "old:1", OLD),
+            (_image("b"), "fresh:1", fresh),
+            (_image("c"), "built-here:1", OLD),
+            (_image("d"), "broken-date:1", "yesterday"),
+        ],
+        local_only={_image("c")},
+    )
+    result = remove(min_days=14)
+    assert removed == ["old:1"]
+    assert result.attempted
+    assert result.note == (
+        "usunięto obrazów: 1, zachowano obrazów istniejących tylko lokalnie: 1, "
+        "pominięto obrazów z nieczytelną datą: 1"
+    )
+
+
+@pytest.mark.parametrize(
+    "reference", ["app:latest", "app", "other:2", "a" * 12, _image("a")]
+)
+def test_docker_image_used_under_any_reference_keeps_all_its_names(monkeypatch, reference):
+    remove, removed = _fake_docker(
+        monkeypatch,
+        [(_image("a"), "app:latest", OLD), (_image("a"), "other:2", OLD)],
+        containers=[reference],
+    )
+    assert remove(min_days=14).note == ""
+    assert removed == []
+
+
+def test_docker_refusal_for_one_image_does_not_stop_the_others(monkeypatch):
+    remove, removed = _fake_docker(
+        monkeypatch,
+        [(_image("a"), "busy:1", OLD), (_image("b"), "old:1", OLD)],
+        refuse={"busy:1"},
+    )
+    assert remove(min_days=14).note == (
+        "usunięto obrazów: 1, nie udało się usunąć obrazów: 1"
+    )
+    assert removed == ["old:1"]
+
+
+def test_ladder_prints_the_note_of_an_executed_tier():
+    lines: list[str] = []
+    run_free_target_ladder(
+        1,
+        tiers=[lambda: TierResult("docker-unused-images", note="usunięto obrazów: 1")],
+        free_fn=lambda: 0,
+        echo=lines.append,
+    )
+    assert any("docker-unused-images" in x and "usunięto obrazów: 1" in x for x in lines)
+
+
 # ── CLI wiring ────────────────────────────────────────────────────────────
 
 
@@ -338,7 +452,7 @@ def test_free_target_ladder_preserves_releases_and_continues_cache_tiers(monkeyp
             pass
 
         def get_cleanup_plan(self, **_kwargs):
-            return {}
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
 
     monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", EmptyScanner)
     monkeypatch.setattr(cleanup_cmd, "_execute_yes_cleanup", lambda *_a, **_k: None)
@@ -386,6 +500,7 @@ def test_free_gb_json_stdout_contains_only_the_ladder_report(monkeypatch, dry_ru
     monkeypatch.setattr(cleanup_cmd, "_execute_planned_cleanup", clean_cache)
     monkeypatch.setattr(space, "_scan_tmp", lambda **kwargs: [])
     monkeypatch.setattr(state_retention, "scan_state_retention", lambda *_a, **_k: [])
+    monkeypatch.setattr(state_retention, "scan_stale_state_stores", lambda *_a, **_k: [])
     monkeypatch.setattr(space, "_scan_unused_projects", lambda **kwargs: [])
     monkeypatch.setattr(cleanup_cmd, "find_stale_release_caches", lambda: ([], []))
     monkeypatch.setattr(
@@ -432,7 +547,7 @@ def test_free_target_ladder_runs_7d_state_and_unused_projects_tiers(monkeypatch,
             pass
 
         def get_cleanup_plan(self, **_kwargs):
-            return {}
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
 
     monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", EmptyScanner)
     monkeypatch.setattr(cleanup_cmd, "_execute_yes_cleanup", lambda *_a, **_k: None)
@@ -485,3 +600,341 @@ def test_threshold_gb_keeps_per_service_semantics(monkeypatch):
     )
     assert result.exit_code == 0, result.output
     assert seen["threshold_mb"] == 2048
+
+
+def test_syslog_rotation_candidates_and_cleanup_yes(monkeypatch, tmp_path):
+    import fixos.cli._cleanup_space as space
+
+    (tmp_path / "syslog").write_text("active log", encoding="utf-8")
+    (tmp_path / "syslog.1").write_bytes(b"a" * 100)
+    (tmp_path / "syslog.2.gz").write_bytes(b"b" * 200)
+    (tmp_path / "syslog.link.gz").symlink_to(tmp_path / "syslog.2.gz")
+
+    candidates = space._syslog_rotation_candidates(log_dir=tmp_path)
+    assert [c["description"] for c in candidates] == ["syslog.1", "syslog.2.gz"]
+
+    seen_cmds = []
+
+    def fake_run_cmd(cmd, timeout=60):
+        seen_cmds.append(cmd)
+        return type("Res", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(space, "_run_cmd", fake_run_cmd)
+    space._cleanup_syslog(False, False, False, True, log_dir=tmp_path)
+    assert seen_cmds == [
+        ["sudo", "-n", "rm", "-f", "--", str(tmp_path / "syslog.1"), str(tmp_path / "syslog.2.gz")]
+    ]
+
+
+def test_snap_old_uses_sudo_noninteractive_with_yes(monkeypatch):
+    import fixos.cli._cleanup_space as space
+
+    monkeypatch.setattr(
+        space,
+        "_snap_disabled_revisions",
+        lambda: [
+            {
+                "description": "firefox (rewizja 123)",
+                "note": "v1",
+                "size_bytes": 1000,
+                "command": ["sudo", "snap", "remove", "firefox", "--revision", "123"],
+            }
+        ],
+    )
+    seen_cmds = []
+    monkeypatch.setattr(
+        space,
+        "_run_cmd",
+        lambda cmd, timeout=300: seen_cmds.append(cmd)
+        or type("Res", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+    )
+
+    space._cleanup_snap_old(False, False, False, True)
+    assert seen_cmds == [["sudo", "-n", "snap", "remove", "firefox", "--revision", "123"]]
+
+
+def test_free_gb_yes_runs_privileged_tiers_when_sudo_n_available(monkeypatch, tmp_path):
+    import fixos.cli._cleanup_free_target as target
+    import fixos.cli._cleanup_space as space
+    from fixos.diagnostics import state_retention
+
+    class EmptyScanner:
+        def __init__(self, **_kwargs):
+            pass
+
+        def get_cleanup_plan(self, **_kwargs):
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
+
+    monkeypatch.setattr(target, "free_bytes", lambda *_: 0)
+    monkeypatch.setattr(target, "sudo_noninteractive_available", lambda: True)
+    monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", EmptyScanner)
+    monkeypatch.setattr(space, "_scan_tmp", lambda **kwargs: [])
+    monkeypatch.setattr(state_retention, "scan_state_retention", lambda *_a, **_k: [])
+    monkeypatch.setattr(state_retention, "scan_stale_state_stores", lambda *_a, **_k: [])
+    monkeypatch.setattr(space, "_scan_unused_projects", lambda **kwargs: [])
+    monkeypatch.setattr(cleanup_cmd, "find_stale_release_caches", lambda: ([], []))
+    monkeypatch.setattr(cleanup_cmd, "docker_prune_dangling", lambda: TierResult("docker-dangling"))
+    monkeypatch.setattr(
+        cleanup_cmd, "docker_remove_unused_old_images", lambda **_: TierResult("docker-unused-images")
+    )
+
+    called = []
+    monkeypatch.setattr(
+        target,
+        "journal_vacuum_tier",
+        lambda **kw: called.append(("journal", kw)) or TierResult("journal-vacuum", attempted=True),
+    )
+    monkeypatch.setattr(
+        target,
+        "snap_old_tier",
+        lambda **kw: called.append(("snap", kw)) or TierResult("snap-old", attempted=True),
+    )
+    monkeypatch.setattr(
+        target,
+        "syslog_rotations_tier",
+        lambda **kw: called.append(("syslog", kw)) or TierResult("syslog-rotations", attempted=True),
+    )
+
+    res = CliRunner().invoke(cleanup_cmd.cleanup_services, ["--free-gb", "10", "--yes", "--json"])
+    assert res.exit_code == 0, res.output
+    report = json.loads(res.stdout)
+    names = [t["name"] for t in report["tiers"]]
+    assert names[4:7] == ["journal-vacuum", "snap-old", "syslog-rotations"]
+    assert names.index("journal-vacuum") < names.index("safe-service-caches")
+    assert all(kw["interactive"] is False for _, kw in called)
+    assert "zostały już sprawdzone" in res.stderr
+
+    called.clear()
+    res_no_priv = CliRunner().invoke(
+        cleanup_cmd.cleanup_services,
+        ["--free-gb", "10", "--yes", "--no-privileged", "--json"],
+    )
+    assert res_no_priv.exit_code == 0, res_no_priv.output
+    assert len(json.loads(res_no_priv.stdout)["tiers"]) == 7
+    assert called == []
+
+
+def test_free_gb_runs_cheap_tiers_before_bounded_service_scan(monkeypatch):
+    import fixos.cli._cleanup_free_target as target
+    import fixos.cli._cleanup_space as space
+    from fixos.diagnostics import state_retention
+
+    order = []
+
+    def record(name):
+        order.append(name)
+        return TierResult(name)
+
+    class RecordingScanner:
+        def __init__(self, **_kwargs):
+            pass
+
+        def get_cleanup_plan(self, **_kwargs):
+            order.append("service-scan")
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
+
+    monkeypatch.setattr(target, "free_bytes", lambda *_: 0)
+    monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", RecordingScanner)
+    monkeypatch.setattr(cleanup_cmd, "_execute_yes_cleanup", lambda *_a, **_k: None)
+    monkeypatch.setattr(cleanup_cmd, "find_stale_release_caches", lambda: ([], []))
+    monkeypatch.setattr(cleanup_cmd, "docker_prune_dangling", lambda: record("docker-dangling"))
+    monkeypatch.setattr(
+        cleanup_cmd,
+        "docker_remove_unused_old_images",
+        lambda **_: record("docker-unused-images"),
+    )
+    monkeypatch.setattr(space, "_scan_tmp", lambda **kwargs: order.append("tmp") or [])
+    monkeypatch.setattr(
+        state_retention,
+        "scan_state_retention",
+        lambda *_a, **_k: order.append("state") or [],
+    )
+    monkeypatch.setattr(state_retention, "scan_stale_state_stores", lambda *_a, **_k: [])
+    monkeypatch.setattr(
+        space, "_scan_unused_projects", lambda **kwargs: order.append("projects") or []
+    )
+    monkeypatch.setattr(cleanup_cmd, "print_privileged_hints", lambda *_: None)
+
+    cleanup_cmd._run_free_target_mode(10, 100, False, False, None)
+
+    scan_index = order.index("service-scan")
+    assert order.index("tmp") < scan_index
+    assert order.index("docker-dangling") < scan_index
+    assert order.index("docker-unused-images") < scan_index
+    assert scan_index < order.index("projects")
+
+
+def test_free_gb_bounds_slow_service_scan_and_reports_progress(monkeypatch, capsys):
+    import threading
+
+    import fixos.cli._cleanup_free_target as target
+    import fixos.cli._cleanup_space as space
+    from fixos.diagnostics import state_retention
+
+    release = threading.Event()
+    project_calls = []
+
+    class SlowScanner:
+        def __init__(self, **_kwargs):
+            pass
+
+        def get_cleanup_plan(self, **_kwargs):
+            release.wait(timeout=5)
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
+
+    monkeypatch.setattr(target, "DEFAULT_SERVICE_SCAN_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(target, "free_bytes", lambda *_: 0)
+    monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", SlowScanner)
+    monkeypatch.setattr(cleanup_cmd, "find_stale_release_caches", lambda: ([], []))
+    monkeypatch.setattr(cleanup_cmd, "docker_prune_dangling", lambda: TierResult("docker-dangling"))
+    monkeypatch.setattr(
+        cleanup_cmd,
+        "docker_remove_unused_old_images",
+        lambda **_: TierResult("docker-unused-images"),
+    )
+    monkeypatch.setattr(space, "_scan_tmp", lambda **kwargs: [])
+    monkeypatch.setattr(state_retention, "scan_state_retention", lambda *_a, **_k: [])
+    monkeypatch.setattr(state_retention, "scan_stale_state_stores", lambda *_a, **_k: [])
+    monkeypatch.setattr(
+        space,
+        "_scan_unused_projects",
+        lambda **kwargs: project_calls.append(kwargs) or [],
+    )
+    monkeypatch.setattr(cleanup_cmd, "_execute_yes_cleanup", lambda *_a, **_k: None)
+    monkeypatch.setattr(cleanup_cmd, "print_privileged_hints", lambda *_: None)
+
+    try:
+        started = time.monotonic()
+        cleanup_cmd._run_free_target_mode(10, 100, False, False, None)
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+
+    output = capsys.readouterr().out
+    assert elapsed < 2
+    assert "Skanuję bezpieczne cache usług" in output
+    assert "przekroczył limit" in output
+    assert [call["days"] for call in project_calls] == [7]
+
+
+def test_syslog_cli_flag_dispatches_cleanup_syslog(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        cleanup_cmd,
+        "_cleanup_syslog",
+        lambda j, d, lst, y: seen.append((j, d, lst, y)),
+    )
+    res = CliRunner().invoke(cleanup_cmd.cleanup_services, ["--syslog", "--yes"])
+    assert res.exit_code == 0, res.output
+    assert seen == [(False, False, False, True)]
+
+
+def test_privileged_ladder_tier_helpers(monkeypatch, tmp_path):
+    import fixos.cli._cleanup_free_target as target
+    import fixos.cli._cleanup_space as space
+
+    cmds = []
+
+    def fake_run_cmd(cmd, timeout=300):
+        cmds.append(cmd)
+        if cmd[:3] == ["journalctl", "--disk-usage"]:
+            return type("R", (), {"returncode": 0, "stdout": "Archived and active journals take up 1.5G in the file system.", "stderr": ""})()
+        if cmd[:3] == ["snap", "get", "system"]:
+            return type("R", (), {"returncode": 0, "stdout": "3\n", "stderr": ""})()
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(space, "_run_cmd", fake_run_cmd)
+    monkeypatch.setattr(
+        space,
+        "_snap_disabled_revisions",
+        lambda: [{"description": "core (rewizja 1)", "note": "v1", "size_bytes": 1, "command": ["sudo", "snap", "remove", "core", "--revision", "1"]}],
+    )
+    (tmp_path / "syslog.2.gz").write_bytes(b"z" * 16)
+
+    assert target.journal_vacuum_tier(dry_run=False, interactive=False).attempted is True
+    assert target.snap_old_tier(dry_run=False, interactive=False).attempted is True
+    assert target.syslog_rotations_tier(dry_run=False, interactive=False, log_dir=tmp_path).attempted is True
+    assert ["sudo", "-n", "journalctl", "--vacuum-size=500M"] in cmds
+    assert ["sudo", "-n", "snap", "set", "system", "refresh.retain=2"] in cmds
+    assert ["sudo", "-n", "snap", "remove", "core", "--revision", "1"] in cmds
+    assert ["sudo", "-n", "rm", "-f", "--", str(tmp_path / "syslog.2.gz")] in cmds
+
+
+def test_docker_remove_unused_old_images_reports_skipped_younger_and_local_bytes(monkeypatch):
+    import fixos.cli._cleanup_free_target as target
+
+    now_ts = time.time()
+    old_ts = time.strftime("%Y-%m-%d %H:%M:%S +0000", time.gmtime(now_ts - 60 * 86400))
+    young_ts = time.strftime("%Y-%m-%d %H:%M:%S +0000", time.gmtime(now_ts - 2 * 86400))
+
+    def fake_docker(args, timeout=30):
+        if args[:2] == ["ps", "-a"]:
+            return True, ""
+        if args[:2] == ["images", "--no-trunc"]:
+            return True, "\n".join(
+                [
+                    f"sha256:oldlocal\tlocal/only:v1\t{old_ts}\t2GiB",
+                    f"sha256:youngimg\tyoung/unused:latest\t{young_ts}\t5GiB",
+                    f"sha256:three\tcompat/three-col:v1\t{young_ts}",
+                ]
+            )
+        if args[:2] == ["image", "inspect"]:
+            return True, ""
+        raise AssertionError(f"Unexpected docker call: {args}")
+
+    monkeypatch.setattr(target, "docker_call", fake_docker)
+    res = target.docker_remove_unused_old_images(min_days=30)
+
+    assert res.attempted is True
+    assert "zachowano obrazów istniejących tylko lokalnie: 1 (~2.0 GB)" in res.note
+    assert "pominięto młodszych nieużywanych obrazów: 2 (~5.0 GB)" in res.note
+    assert "docker system df" in res.note
+
+
+def test_free_gb_dry_run_bounds_slow_projects_scan(monkeypatch, capsys):
+    import threading
+
+    import fixos.cli._cleanup_free_target as target
+    import fixos.cli._cleanup_space as space
+    import fixos.diagnostics.state_retention as state_retention
+
+    release = threading.Event()
+
+    class EmptyScanner:
+        def __init__(self, **_kwargs):
+            pass
+
+        def get_cleanup_plan(self, **_kwargs):
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
+
+    monkeypatch.setattr(target, "DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(target, "free_bytes", lambda *_: 0)
+    monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", EmptyScanner)
+    monkeypatch.setattr(cleanup_cmd, "find_stale_release_caches", lambda: ([], []))
+    monkeypatch.setattr(cleanup_cmd, "docker_prune_dangling", lambda: TierResult("docker-dangling"))
+    monkeypatch.setattr(
+        cleanup_cmd,
+        "docker_remove_unused_old_images",
+        lambda **_: TierResult("docker-unused-images"),
+    )
+    monkeypatch.setattr(space, "_scan_tmp", lambda **kwargs: [])
+    monkeypatch.setattr(state_retention, "scan_state_retention", lambda *_a, **_k: [])
+    monkeypatch.setattr(state_retention, "scan_stale_state_stores", lambda *_a, **_k: [])
+    monkeypatch.setattr(
+        cleanup_cmd,
+        "_cleanup_projects_old",
+        lambda *_a, **_k: release.wait(timeout=5),
+    )
+    monkeypatch.setattr(cleanup_cmd, "_execute_yes_cleanup", lambda *_a, **_k: None)
+    monkeypatch.setattr(cleanup_cmd, "print_privileged_hints", lambda *_: None)
+
+    try:
+        started = time.monotonic()
+        cleanup_cmd._run_free_target_mode(25, 100, False, True, None)
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+
+    output = capsys.readouterr().out
+    assert elapsed < 2
+    assert "skan projektów przekroczył limit" in output
