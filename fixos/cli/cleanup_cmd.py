@@ -1776,13 +1776,38 @@ def _run_free_target_mode(
         return TierResult(f"state-old-{stale_days}d")
 
     def _unused_projects() -> TierResult:
-        _cleanup_projects_old(
-            json_output=False,
-            dry_run=dry_run,
-            list_only=False,
-            yes=True,
-            days=stale_days,
+        project_timeout = float(_free_target.DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS)
+        scan_err: list[Exception] = []
+
+        def _scan_projects() -> None:
+            try:
+                _cleanup_projects_old(
+                    json_output=False,
+                    dry_run=dry_run,
+                    list_only=False,
+                    yes=True,
+                    days=stale_days,
+                )
+            except Exception as exc:  # noqa: BLE001 - tier failure must not abort ladder
+                scan_err.append(exc)
+
+        scan_thread = threading.Thread(
+            target=_scan_projects, name="fixos-projects-scan", daemon=True
         )
+        scan_thread.start()
+        scan_thread.join(project_timeout)
+        if scan_thread.is_alive():
+            return TierResult(
+                f"projects-unused-{stale_days}d",
+                attempted=False,
+                skipped_reason=f"skan projektów przekroczył limit {project_timeout:g} s",
+            )
+        if scan_err:
+            return TierResult(
+                f"projects-unused-{stale_days}d",
+                attempted=False,
+                skipped_reason=f"{type(scan_err[0]).__name__}: {scan_err[0]}"[:200],
+            )
         return TierResult(f"projects-unused-{stale_days}d")
 
     def _docker_tier(action, name: str):
