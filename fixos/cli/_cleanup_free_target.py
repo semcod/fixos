@@ -299,6 +299,43 @@ def _docker_image_is_used(
     )
 
 
+def _parse_docker_size_bytes(raw: str) -> int:
+    """Parse a Docker image size token (e.g. ``510MB``, ``1.2GB``) into bytes."""
+    text = raw.strip()
+    if not text:
+        return 0
+    num_end = 0
+    for idx, ch in enumerate(text):
+        if ch.isdigit() or ch == ".":
+            num_end = idx + 1
+        else:
+            break
+    if num_end == 0:
+        return 0
+    try:
+        value = float(text[:num_end])
+    except ValueError:
+        return 0
+    unit = text[num_end:].strip().upper()
+    multipliers = {
+        "": 1,
+        "B": 1,
+        "KB": 1000,
+        "K": 1024,
+        "KIB": 1024,
+        "MB": 1000**2,
+        "M": 1024**2,
+        "MIB": 1024**2,
+        "GB": 1000**3,
+        "G": 1024**3,
+        "GIB": 1024**3,
+        "TB": 1000**4,
+        "T": 1024**4,
+        "TIB": 1024**4,
+    }
+    return int(value * multipliers.get(unit, 0))
+
+
 def _docker_pullable_image_ids(image_ids: list[str], timeout: int) -> set[str]:
     """Return the IDs that have a registry digest, so they can be pulled again.
 
@@ -335,7 +372,7 @@ def docker_remove_unused_old_images(
             "images",
             "--no-trunc",
             "--format",
-            "{{.ID}}\t{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}",
+            "{{.ID}}\t{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}\t{{.Size}}",
         ],
         timeout,
     )
@@ -345,14 +382,19 @@ def docker_remove_unused_old_images(
     # One image can have several names. Decide once for all of them.
     names: dict[str, list[str]] = {}
     created: dict[str, float] = {}
+    sizes: dict[str, int] = {}
     for line in out.splitlines():
         parts = [p.strip() for p in line.split("\t")]
-        if len(parts) != 3:
+        if len(parts) < 3:
             continue
-        image_id, name, created_at = parts
+        image_id, name, created_at = parts[:3]
+        size_bytes = _parse_docker_size_bytes(parts[3]) if len(parts) >= 4 else 0
         names.setdefault(image_id, []).append(name)
         created[image_id] = _parse_docker_created(created_at)
+        sizes[image_id] = max(sizes.get(image_id, 0), size_bytes)
     unreadable = 0
+    younger_unused = 0
+    younger_bytes = 0
     old: list[str] = []
     for image_id, image_names in names.items():
         if any("<none>" in name for name in image_names) or _docker_image_is_used(
@@ -363,10 +405,15 @@ def docker_remove_unused_old_images(
             unreadable += 1
         elif created[image_id] <= cutoff:
             old.append(image_id)
+        else:
+            younger_unused += 1
+            younger_bytes += sizes.get(image_id, 0)
     pullable = _docker_pullable_image_ids(old, timeout) if old else set()
     removed = refused = 0
+    local_only_bytes = 0
     for image_id in old:
         if image_id not in pullable:
+            local_only_bytes += sizes.get(image_id, 0)
             continue
         ok, out = docker_call(["rmi", *names[image_id]], timeout)
         if ok:
@@ -376,13 +423,30 @@ def docker_remove_unused_old_images(
         if "timed out" in out:
             break  # A busy daemon would make every further image wait as long.
     local_only = len(old) - len(pullable)
-    counts = (
-        (removed, "usunięto obrazów"),
-        (local_only, "zachowano obrazów istniejących tylko lokalnie"),
-        (unreadable, "pominięto obrazów z nieczytelną datą"),
-        (refused, "nie udało się usunąć obrazów"),
-    )
-    return TierResult(tier, note=", ".join(f"{text}: {n}" for n, text in counts if n))
+    parts_note = [
+        f"{text}: {n}"
+        for n, text in (
+            (removed, "usunięto obrazów"),
+            (local_only, "zachowano obrazów istniejących tylko lokalnie"),
+            (unreadable, "pominięto obrazów z nieczytelną datą"),
+            (refused, "nie udało się usunąć obrazów"),
+        )
+        if n
+    ]
+    if local_only and local_only_bytes > 0:
+        parts_note = [
+            f"{p} (~{local_only_bytes / 1024**3:.1f} GB)"
+            if p.startswith("zachowano obrazów istniejących tylko lokalnie:")
+            else p
+            for p in parts_note
+        ]
+    if younger_unused and younger_bytes > 0:
+        parts_note.append(
+            f"pominięto młodszych nieużywanych obrazów: {younger_unused} (~{younger_bytes / 1024**3:.1f} GB)"
+        )
+    if (younger_bytes + local_only_bytes) >= 1024**3:
+        parts_note.append("sprawdź: docker system df")
+    return TierResult(tier, note=", ".join(parts_note))
 
 
 def run_free_target_ladder(

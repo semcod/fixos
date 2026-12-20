@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-246",
+  "summary": "Bound free-gb dry-run scan and report skipped unused Docker images",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-246/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_free_target.py",
+    "fixos/cli/cleanup_cmd.py",
+    "tests/unit/test_cleanup_free_target.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "1e5979cee76cfd2d84feb50a5a45b4fb02cb9d6a",
+    "architecture": {
+      "components": [
+        {
+          "name": "free-gb scan bound and docker image accounting",
+          "paths": [
+            "fixos/cli/_cleanup_free_target.py",
+            "fixos/cli/cleanup_cmd.py",
+            "tests/unit/test_cleanup_free_target.py"
+          ]
+        }
+      ],
+      "dataChanges": [],
+      "decision": "Bound project-cache scanning in --free-gb mode using DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS and include byte-level accounting for skipped younger/local-only unused Docker images.",
+      "interfaceChanges": [],
+      "responsibilityChanges": false,
+      "rollback": "Revert the commit.",
+      "status": "accepted",
+      "ui": {
+        "evidence": [],
+        "impact": "none",
+        "states": []
+      }
+    },
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 3,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "nonGoals": [
+      "Removing local-only or younger unused Docker images without explicit user selection.",
+      "Changing non-target cleanup subcommands."
+    ],
+    "outcome": "cleanup --free-gb bounds dry-run project scans and accounts for skipped unused Docker image bytes.",
+    "runtimeDependencies": [],
+    "targetBranch": "main",
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONPATH=. python3 -m pytest -q tests/unit/test_cleanup_free_target.py tests/unit/test_cleanup_scan_time_limits.py"
+        ],
+        "evidence": "Unit tests verify Docker skipped byte accounting and bounded dry-run project scan."
+      }
+    ]
+  }
+}

@@ -858,3 +858,83 @@ def test_privileged_ladder_tier_helpers(monkeypatch, tmp_path):
     assert ["sudo", "-n", "snap", "set", "system", "refresh.retain=2"] in cmds
     assert ["sudo", "-n", "snap", "remove", "core", "--revision", "1"] in cmds
     assert ["sudo", "-n", "rm", "-f", "--", str(tmp_path / "syslog.2.gz")] in cmds
+
+
+def test_docker_remove_unused_old_images_reports_skipped_younger_and_local_bytes(monkeypatch):
+    import fixos.cli._cleanup_free_target as target
+
+    now_ts = time.time()
+    old_ts = time.strftime("%Y-%m-%d %H:%M:%S +0000", time.gmtime(now_ts - 60 * 86400))
+    young_ts = time.strftime("%Y-%m-%d %H:%M:%S +0000", time.gmtime(now_ts - 2 * 86400))
+
+    def fake_docker(args, timeout=30):
+        if args[:2] == ["ps", "-a"]:
+            return True, ""
+        if args[:2] == ["images", "--no-trunc"]:
+            return True, "\n".join(
+                [
+                    f"sha256:oldlocal\tlocal/only:v1\t{old_ts}\t2GiB",
+                    f"sha256:youngimg\tyoung/unused:latest\t{young_ts}\t5GiB",
+                    f"sha256:three\tcompat/three-col:v1\t{young_ts}",
+                ]
+            )
+        if args[:2] == ["image", "inspect"]:
+            return True, ""
+        raise AssertionError(f"Unexpected docker call: {args}")
+
+    monkeypatch.setattr(target, "docker_call", fake_docker)
+    res = target.docker_remove_unused_old_images(min_days=30)
+
+    assert res.attempted is True
+    assert "zachowano obrazów istniejących tylko lokalnie: 1 (~2.0 GB)" in res.note
+    assert "pominięto młodszych nieużywanych obrazów: 2 (~5.0 GB)" in res.note
+    assert "docker system df" in res.note
+
+
+def test_free_gb_dry_run_bounds_slow_projects_scan(monkeypatch, capsys):
+    import threading
+
+    import fixos.cli._cleanup_free_target as target
+    import fixos.cli._cleanup_space as space
+    import fixos.diagnostics.state_retention as state_retention
+
+    release = threading.Event()
+
+    class EmptyScanner:
+        def __init__(self, **_kwargs):
+            pass
+
+        def get_cleanup_plan(self, **_kwargs):
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
+
+    monkeypatch.setattr(target, "DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(target, "free_bytes", lambda *_: 0)
+    monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", EmptyScanner)
+    monkeypatch.setattr(cleanup_cmd, "find_stale_release_caches", lambda: ([], []))
+    monkeypatch.setattr(cleanup_cmd, "docker_prune_dangling", lambda: TierResult("docker-dangling"))
+    monkeypatch.setattr(
+        cleanup_cmd,
+        "docker_remove_unused_old_images",
+        lambda **_: TierResult("docker-unused-images"),
+    )
+    monkeypatch.setattr(space, "_scan_tmp", lambda **kwargs: [])
+    monkeypatch.setattr(state_retention, "scan_state_retention", lambda *_a, **_k: [])
+    monkeypatch.setattr(state_retention, "scan_stale_state_stores", lambda *_a, **_k: [])
+    monkeypatch.setattr(
+        cleanup_cmd,
+        "_cleanup_projects_old",
+        lambda *_a, **_k: release.wait(timeout=5),
+    )
+    monkeypatch.setattr(cleanup_cmd, "_execute_yes_cleanup", lambda *_a, **_k: None)
+    monkeypatch.setattr(cleanup_cmd, "print_privileged_hints", lambda *_: None)
+
+    try:
+        started = time.monotonic()
+        cleanup_cmd._run_free_target_mode(25, 100, False, True, None)
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+
+    output = capsys.readouterr().out
+    assert elapsed < 2
+    assert "skan projektów przekroczył limit" in output
