@@ -12,6 +12,7 @@
     "project/ticket-220/**",
     "TODO.md",
     "project/TICKETS.md",
+    ".governance/standard-adoption.json",
     "docs/ANALYSIS/HOST_PRESSURE_MAINTENANCE.md",
     "docs/README.md"
   ],
@@ -23,7 +24,7 @@
   "conflictsWith": [],
   "integrationTicket": null,
   "delivery": {
-    "acceptedBaseSha": "363a3ef12fb30031c5f063e87a30d3e94f3e131c",
+    "acceptedBaseSha": "353a89b29ab46211bfa619f7e41eeb2935a977e5",
     "targetBranch": "main",
     "outcome": "Record measured host load, the maintenance-only rollout and its verification.",
     "nonGoals": [
@@ -32,7 +33,7 @@
     "complexity": "S",
     "estimatedMinutes": 20,
     "budgets": {
-      "maxImplementationFiles": 2,
+      "maxImplementationFiles": 3,
       "maxAffectedComponents": 1,
       "maxPublicInterfaceChanges": 0,
       "maxRuntimeDependencies": 0
@@ -45,7 +46,8 @@
           "name": "docs",
           "paths": [
             "docs/ANALYSIS/HOST_PRESSURE_MAINTENANCE.md",
-            "docs/README.md"
+            "docs/README.md",
+            ".governance/standard-adoption.json"
           ]
         }
       ],
