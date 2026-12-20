@@ -16,6 +16,7 @@ from typing import Any
 SPACE_ACTION_NAMES: tuple[str, ...] = (
     "snap-old",
     "journal",
+    "syslog",
     "user-cache",
     "jetbrains",
     "libvirt",
@@ -52,8 +53,10 @@ class CleanupCliRequest:
     ollama_old: bool = False
     docker_volumes: bool = False
     match: str | None = None
+    include_data: bool = False
     snap_old: bool = False
     journal_cleanup: bool = False
+    syslog_cleanup: bool = False
     user_cache: bool = False
     jetbrains: bool = False
     libvirt: bool = False
@@ -73,6 +76,7 @@ class CleanupCliRequest:
     list_only: bool = False
     yes: bool = False
     free_gb: float | None = None
+    privileged: bool | None = None
     full_analysis: bool = False
     artifacts_paths: tuple[str, ...] = ()
     artifacts_min_age_days: float | None = None
@@ -147,6 +151,7 @@ def _space_flag_map(req: CleanupCliRequest) -> dict[str, bool]:
     return {
         "snap-old": req.snap_old,
         "journal": req.journal_cleanup,
+        "syslog": req.syslog_cleanup,
         "user-cache": req.user_cache,
         "jetbrains": req.jetbrains,
         "libvirt": req.libvirt,

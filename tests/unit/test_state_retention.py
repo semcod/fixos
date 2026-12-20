@@ -14,6 +14,7 @@ from click.testing import CliRunner
 
 from fixos.cli import _cleanup_space as space
 from fixos.cli import cleanup_cmd
+from fixos.cli._cleanup_space import _cleanup_state_old
 from fixos.diagnostics.state_retention import (
     find_partitioned_stores,
     remove_old_partitions,
@@ -166,3 +167,30 @@ def test_cli_dry_run_lists_partitions_and_removes_nothing(tmp_path, monkeypatch)
 def test_policy_matrix_lists_state_old():
     ids = {policy["id"] for policy in space.CLEANUP_POLICIES}
     assert "state-old" in ids
+
+
+def test_cleanup_state_old_json_reports_stale_non_partitioned_store(tmp_path, capsys):
+    old_store = tmp_path / "old-store"
+    new_store = tmp_path / "new-store"
+    old_store.mkdir()
+    new_store.mkdir()
+    (old_store / "staging").mkdir()
+    (old_store / "staging" / "blob.bin").write_bytes(b"x" * (2 * 1024 * 1024))
+    (new_store / "blob.bin").write_bytes(b"x" * (2 * 1024 * 1024))
+    old = time.time() - 30 * 86400
+    for path in (old_store / "staging" / "blob.bin", old_store / "staging", old_store):
+        os.utime(path, (old, old))
+
+    _cleanup_state_old(
+        json_output=True,
+        dry_run=True,
+        list_only=True,
+        yes=False,
+        days=14,
+        roots=[tmp_path],
+        stale_min_bytes=1,
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["candidates"] == []
+    assert [item["path"] for item in payload["stale_stores"]] == [str(old_store)]
+    assert payload["stale_total_bytes"] >= 2 * 1024 * 1024

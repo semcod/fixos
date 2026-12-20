@@ -1,0 +1,88 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-225",
+  "summary": "Use optional ApiFit for read-only FixOS ask diagnostics",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-225/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/ask_cmd.py",
+    "fixos/cli/ask_profile.py",
+    "tests/apifit/requirements.txt",
+    "tests/unit/test_apifit_ask.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "d0efaf468aadb25ec985500b46458b9e317311f0",
+    "targetBranch": "main",
+    "outcome": "Use optional ApiFit for read-only FixOS ask diagnostics",
+    "nonGoals": [
+      "No new write capabilities, production installs, network operations during tests, or default dependency on a private package."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 1
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Match exact read-only phrases after NL router validation and before generic heuristics. Require agreement with a fixed CLI projection.",
+      "components": [
+        {
+          "name": "ask",
+          "paths": [
+            "fixos/cli/ask_cmd.py",
+            "fixos/cli/ask_profile.py",
+            "tests/apifit/requirements.txt",
+            "tests/unit/test_apifit_ask.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "fixos ask reports source apifit for matched diagnostic commands in the optional environment."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Uninstall the pilot dependency or revert the ticket commit."
+    },
+    "runtimeDependencies": [
+      "apifit==0.4.1 (optional offline pilot, Python 3.11+)"
+    ],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/unit/test_apifit_ask.py tests/unit/test_nl_router.py tests/unit/test_ask_and_nl_group.py"
+        ],
+        "evidence": "The optional ApiFit profile matches sixteen Polish and English diagnostic prompts against eight canonical read-only routes."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/unit/test_apifit_ask.py tests/unit/test_nl_router.py tests/unit/test_ask_and_nl_group.py"
+        ],
+        "evidence": "Dry runs and ambiguous decisions never dispatch. Only exact host commands can run, without a shell or model. Existing native behavior remains available without the pilot."
+      }
+    ]
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-228",
+  "summary": "fix(auto): route commit and PSI alerts into memory-pressure remediation",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-228/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/fix_cmd.py",
+    "fixos/diagnostics/memory_candidates.py",
+    "tests/unit/test_auto_memory_candidates.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "ca451ba9192557372af0b440fb028a6a3c868bb4",
+    "targetBranch": "main",
+    "outcome": "fixos auto enters its memory-pressure remediation path when the quick snapshot reports critical commit or PSI alerts or resource thresholds, not only critical RAM or swap.",
+    "nonGoals": [
+      "Changing memory candidate thresholds, process allowlists or termination safety checks.",
+      "Closing idle applications automatically without --close-idle-apps or interactive confirmation.",
+      "Changing quick snapshot alert generation or thresholds."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Extend has_critical_memory_pressure to treat critical commit and pressure alerts and resource thresholds as critical memory pressure, reusing the existing scan and opt-in idle-app remediation path.",
+      "components": [
+        {
+          "name": "auto-memory-pressure",
+          "paths": [
+            "fixos/diagnostics/memory_candidates.py",
+            "fixos/cli/fix_cmd.py",
+            "tests/unit/test_auto_memory_candidates.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit; auto again ignores commit and PSI critical pressure when deciding whether to scan memory candidates."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/unit/test_auto_memory_candidates.py"
+        ],
+        "evidence": "Critical commit and PSI alerts and resource thresholds are reported as critical memory pressure while warning or below-threshold values stay non-critical."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/unit/test_auto_memory_candidates.py"
+        ],
+        "evidence": "fixos auto with commit and PSI critical pressure scans and reports idle high-memory GUI candidates without closing them automatically."
+      }
+    ]
+  }
+}

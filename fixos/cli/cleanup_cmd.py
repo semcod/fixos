@@ -12,6 +12,7 @@ Sub-modules (split from the original monolith):
 
 import re
 import sys
+import threading
 from contextlib import nullcontext, redirect_stdout
 
 import click
@@ -39,6 +40,7 @@ from fixos.cli._cleanup_space import (
     _cleanup_projects_old,
     _cleanup_snap_old,
     _cleanup_state_old,
+    _cleanup_syslog,
     _cleanup_thumbnails,
     _cleanup_tmp,
     _cleanup_trash,
@@ -1664,8 +1666,12 @@ def _run_free_target_mode(
     json_output: bool,
     dry_run: bool,
     days: float | None,
+    *,
+    yes: bool = False,
+    privileged: bool | None = None,
 ) -> None:
     """Reclaim disk space in a bounded ladder until ``goal_gb`` is free."""
+    import fixos.cli._cleanup_free_target as _free_target
     from fixos.cli._cleanup_free_target import DEFAULT_DOCKER_IMAGE_MIN_DAYS
 
     def _echo(message: str) -> None:
@@ -1673,8 +1679,62 @@ def _run_free_target_mode(
             click.echo(message)
 
     def _safe_service_caches() -> TierResult:
-        scanner = ServiceDataScanner(threshold_mb=threshold_mb)
-        plan = scanner.get_cleanup_plan(selected_services=None)
+        scan_timeout = float(_free_target.DEFAULT_SERVICE_SCAN_TIMEOUT_SECONDS)
+        scan_box: dict[str, object] = {}
+
+        def _scan() -> None:
+            try:
+                scanner = ServiceDataScanner(threshold_mb=threshold_mb)
+                scan_box["scanner"] = scanner
+                scan_box["plan"] = scanner.get_cleanup_plan(selected_services=None)
+            except Exception as exc:  # noqa: BLE001 - tier failure must not abort ladder
+                scan_box["error"] = f"{type(exc).__name__}: {exc}"
+
+        _echo(f"    Skanuję bezpieczne cache usług (limit {scan_timeout:g} s)…")
+        scan_thread = threading.Thread(
+            target=_scan, name="fixos-service-scan", daemon=True
+        )
+        scan_thread.start()
+        scan_thread.join(scan_timeout)
+        if scan_thread.is_alive():
+            scanner = scan_box.get("scanner")
+            try:
+                plan = scanner.get_partial_cleanup_plan() if scanner else None
+            except Exception as exc:  # noqa: BLE001 - tier failure must not abort ladder
+                _echo(f"    Nie udało się ułożyć częściowego planu: {type(exc).__name__}: {exc}")
+                plan = None
+            if plan is None:
+                return TierResult(
+                    "safe-service-caches",
+                    attempted=False,
+                    skipped_reason=(
+                        f"skan usług przekroczył limit {scan_timeout:g} s "
+                        "bez częściowego wyniku"
+                    ),
+                )
+            _execute_yes_cleanup(plan, scanner, dry_run=dry_run)
+            return TierResult(
+                "safe-service-caches",
+                note=(
+                    f"skan niepełny (limit {scan_timeout:g} s): "
+                    "tylko usługi sprawdzone w tym czasie"
+                ),
+            )
+        error = scan_box.get("error")
+        if error is not None:
+            return TierResult(
+                "safe-service-caches",
+                attempted=False,
+                skipped_reason=str(error)[:200],
+            )
+        plan = scan_box.get("plan")
+        scanner = scan_box.get("scanner")
+        if plan is None or scanner is None:
+            return TierResult(
+                "safe-service-caches",
+                attempted=False,
+                skipped_reason="skan usług nie zwrócił planu",
+            )
         _execute_yes_cleanup(plan, scanner, dry_run=dry_run)
         return TierResult("safe-service-caches")
 
@@ -1711,6 +1771,7 @@ def _run_free_target_mode(
             list_only=False,
             yes=True,
             days=stale_days,
+            stale_timeout=_free_target.DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS,
         )
         return TierResult(f"state-old-{stale_days}d")
 
@@ -1737,17 +1798,38 @@ def _run_free_target_mode(
         return _tier
 
     tiers = [
-        _safe_service_caches,
         _stale_tmp,
-        _stale_state_partitions,
-        _unused_projects,
-        _stale_release_caches,
         _docker_tier(docker_prune_dangling, "docker-dangling"),
         _docker_tier(
             lambda: docker_remove_unused_old_images(min_days=min_days),
             "docker-unused-images",
         ),
+        _stale_release_caches,
     ]
+    passwordless_sudo = _free_target.sudo_noninteractive_available() if (privileged is True or (privileged is None and yes)) else False
+    include_privileged = privileged is True or (privileged is None and yes and passwordless_sudo)
+    if include_privileged:
+        interactive = (not yes) and (not passwordless_sudo)
+        tiers.extend(
+            [
+                lambda: _free_target.journal_vacuum_tier(
+                    dry_run=dry_run, interactive=interactive
+                ),
+                lambda: _free_target.snap_old_tier(
+                    dry_run=dry_run, interactive=interactive
+                ),
+                lambda: _free_target.syslog_rotations_tier(
+                    dry_run=dry_run, interactive=interactive
+                ),
+            ]
+        )
+    tiers.extend(
+        [
+            _stale_state_partitions,
+            _safe_service_caches,
+            _unused_projects,
+        ]
+    )
     _echo(
         click.style(
             f"Cel: {goal_gb:.1f} GB wolnego miejsca — schodzę po bezpiecznych szczeblach.",
@@ -1785,7 +1867,16 @@ def _run_free_target_mode(
                     bold=True,
                 )
             )
-            print_privileged_hints(goal_gb, report)
+            attempted_priv = {
+                tier.name
+                for tier in report.tiers
+                if tier.name in {"journal-vacuum", "snap-old", "syslog-rotations"}
+                and tier.attempted
+            }
+            if attempted_priv:
+                print_privileged_hints(goal_gb, report, attempted_priv)
+            else:
+                print_privileged_hints(goal_gb, report)
     if json_output:
         import json
 
@@ -2024,6 +2115,13 @@ def _run_free_target_mode(
     help="Dla --docker-volumes: fragmenty nazw rozdzielone przecinkami, np. ollama,huggingface",
 )
 @click.option(
+    "--include-data",
+    "include_data",
+    is_flag=True,
+    default=False,
+    help="Dla --docker-volumes z --yes: usuń także wolumeny wyglądające na dane (jawny opt-in)",
+)
+@click.option(
     "--snap-old",
     "snap_old",
     is_flag=True,
@@ -2042,6 +2140,13 @@ def _run_free_target_mode(
         "Pokaż rozmiar dziennika systemd i przytnij go przez "
         "journalctl --vacuum-size/--vacuum-time"
     ),
+)
+@click.option(
+    "--syslog",
+    "syslog_cleanup",
+    is_flag=True,
+    default=False,
+    help="Usuń stare rotacje sysloga (/var/log/syslog.[0-9]*) przez sudo",
 )
 @click.option(
     "--user-cache",
@@ -2194,6 +2299,15 @@ def _run_free_target_mode(
     help="Bez pytań — wykonaj wszystkie bezpieczne pozycje (SSH/cron/CI)",
 )
 @click.option(
+    "--privileged/--no-privileged",
+    "privileged",
+    default=None,
+    help=(
+        "Dla --free-gb: uruchamiaj także pule uprzywilejowane "
+        "(journalctl, snap, syslog) przez sudo -n, gdy cel nie został osiągnięty"
+    ),
+)
+@click.option(
     "--full",
     "-f",
     "full_analysis",
@@ -2220,8 +2334,10 @@ def cleanup_services(
     ollama_old,
     docker_volumes,
     match,
+    include_data,
     snap_old,
     journal_cleanup,
+    syslog_cleanup,
     user_cache,
     jetbrains,
     libvirt,
@@ -2241,6 +2357,7 @@ def cleanup_services(
     list_only,
     yes,
     free_gb,
+    privileged,
     full_analysis,
     artifacts_paths=(),
     artifacts_min_age_days=None,
@@ -2330,8 +2447,10 @@ def cleanup_services(
         ollama_old=ollama_old,
         docker_volumes=docker_volumes,
         match=match,
+        include_data=include_data,
         snap_old=snap_old,
         journal_cleanup=journal_cleanup,
+        syslog_cleanup=syslog_cleanup,
         user_cache=user_cache,
         jetbrains=jetbrains,
         libvirt=libvirt,
@@ -2351,6 +2470,7 @@ def cleanup_services(
         list_only=list_only,
         yes=yes,
         free_gb=free_gb,
+        privileged=privileged,
         full_analysis=full_analysis,
         artifacts_paths=tuple(artifacts_paths),
         artifacts_min_age_days=artifacts_min_age_days,
@@ -2372,6 +2492,7 @@ def _dispatch_space_action(req: CleanupCliRequest, route: CleanupRouteDecision) 
     handlers = {
         "snap-old": _cleanup_snap_old,
         "journal": _cleanup_journal,
+        "syslog": _cleanup_syslog,
         "user-cache": _cleanup_user_cache,
         "jetbrains": _cleanup_jetbrains,
         "libvirt": _cleanup_libvirt,
@@ -2384,6 +2505,7 @@ def _dispatch_space_action(req: CleanupCliRequest, route: CleanupRouteDecision) 
             y,
             days=eff,
             match=[t.strip() for t in (req.match or "").split(",") if t.strip()],
+            include_data=req.include_data,
         ),
         "tmp": lambda j, d, lst, y: _cleanup_tmp(
             j, d, lst, y, days=eff if eff is not None else DEFAULT_TMP_UNUSED_DAYS
@@ -2495,12 +2617,17 @@ def _dispatch_cleanup_route(req: CleanupCliRequest, route: CleanupRouteDecision)
             path=req.projects_path,
         )
     elif route.kind == "free_target":
+        free_target_kwargs: dict[str, object] = {}
+        if req.yes or req.privileged is not None:
+            free_target_kwargs["yes"] = req.yes
+            free_target_kwargs["privileged"] = req.privileged
         _run_free_target_mode(
             goal_gb=float(req.free_gb or 0.0),
             threshold_mb=route.threshold_mb,
             json_output=req.json_output,
             dry_run=req.dry_run,
             days=eff,
+            **free_target_kwargs,
         )
     elif route.kind == "orphan_pins":
         _manage_orphan_pins(

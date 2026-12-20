@@ -4,13 +4,16 @@
 # ══════════════════════════════════════════════════════════
 
 .PHONY: help install install-dev test test-unit test-e2e test-real test-fast \
-        test-unit-fast test-unit-par test-quick lint format clean build docker-build \
+        test-unit-fast test-unit-par test-quick lint format clean build wheel-verify docker-build \
         docker-test docker-test-fedora docker-test-ubuntu docker-test-debian \
         docker-test-arch docker-test-alpine docker-test-all \
         config-init run-scan run-fix publish
 
 GOAL ?= goal
 BUILD_OUT ?= dist
+PYTHON ?= $(shell if [ -x .venv/bin/python3 ]; then echo .venv/bin/python3; elif command -v python3 >/dev/null 2>&1; then command -v python3; else command -v python; fi)
+WHEEL_VERIFY_OUT ?= build/wheel-verify
+WHEEL_VERIFY_REPORT ?= $(WHEEL_VERIFY_OUT)/wheel-verify-report.json
 
 # ── Domyślna komenda ──────────────────────────────────────
 help:
@@ -55,6 +58,7 @@ help:
 	@echo ""
 	@echo "  Paczka:"
 	@echo "    make build          zbuduj dystrybucję PyPI"
+	@echo "    make wheel-verify   zbuduj wheel z HEAD i zweryfikuj jego zawartość"
 	@echo "    make clean          usuń pliki tymczasowe"
 	@echo ""
 
@@ -165,6 +169,110 @@ build:
 	@echo "🔨 Budowanie paczki..."
 	wellman run --root . --allow-primary-venv -- python -m build --outdir "$(BUILD_OUT)"
 	@echo "✅ Paczka gotowa w $(BUILD_OUT)/"
+
+# Zbuduj wheel z dokładnie bieżącej rewizji źródła i sprawdź jego zawartość.
+# Katalog wyjściowy jest izolowany i należy do repozytorium. Starsze wheele
+# w tym katalogu są jawnie wykrywane i usuwane przed budową.
+wheel-verify:
+	@set -eu; \
+	OUT="$(WHEEL_VERIFY_OUT)"; \
+	REPORT="$(WHEEL_VERIFY_REPORT)"; \
+	REV="$$(git rev-parse HEAD)"; \
+	echo "wheel-verify: source revision $$REV"; \
+	DIRTY="$$(git status --porcelain --untracked-files=all -- fixos pyproject.toml setup.py MANIFEST.in VERSION)"; \
+	if [ -n "$$DIRTY" ]; then \
+		echo "wheel-verify: build inputs differ from source revision $$REV:" >&2; \
+		printf '%s\n' "$$DIRTY" >&2; \
+		exit 1; \
+	fi; \
+	mkdir -p "$$OUT"; \
+	STALE="$$(find "$$OUT" -maxdepth 1 -type f -name '*.whl' | sort)"; \
+	if [ -n "$$STALE" ]; then \
+		echo "wheel-verify: excluding stale wheel artifact(s) from $$OUT:"; \
+		printf '%s\n' "$$STALE"; \
+		find "$$OUT" -maxdepth 1 -type f -name '*.whl' -delete; \
+	fi; \
+	rm -rf "$$OUT"; \
+	mkdir -p "$$OUT"; \
+	echo "wheel-verify: building wheel from $$REV into $$OUT"; \
+	$(PYTHON) -m build --wheel --no-isolation --outdir "$$OUT" . >/dev/null; \
+	WHEELS="$$(find "$$OUT" -maxdepth 1 -type f -name '*.whl' | sort)"; \
+	COUNT="$$(printf '%s\n' "$$WHEELS" | grep -c . || true)"; \
+	if [ "$$COUNT" -ne 1 ]; then \
+		echo "wheel-verify: expected exactly one wheel in $$OUT, found $$COUNT" >&2; \
+		exit 1; \
+	fi; \
+	WHEEL="$$WHEELS"; \
+	echo "wheel-verify: verifying $$WHEEL"; \
+	printf '%s\n' \
+	  'import sys, zipfile, pathlib, json, re' \
+	  '' \
+	  'wheel = pathlib.Path(sys.argv[1])' \
+	  'source = pathlib.Path(sys.argv[2])' \
+	  'report = pathlib.Path(sys.argv[3])' \
+	  'version_file = pathlib.Path(sys.argv[4])' \
+	  'pyproject = pathlib.Path(sys.argv[5])' \
+	  'source_rev = sys.argv[6]' \
+	  'expected = version_file.read_text(encoding="utf-8").strip()' \
+	  'text = pyproject.read_text(encoding="utf-8")' \
+	  'match = re.search(r"(?m)^version\s*=\s*\"([^\"]+)\"", text)' \
+	  'declared = match.group(1) if match else None' \
+	  'with zipfile.ZipFile(wheel) as zf:' \
+	  '    names = zf.namelist()' \
+	  '    py_names = sorted(n for n in names if n.startswith("fixos/") and n.endswith(".py"))' \
+	  '    payload = {n: zf.read(n) for n in py_names}' \
+	  '    metadata_name = next((n for n in names if n.endswith(".dist-info/METADATA")), None)' \
+	  '    metadata = zf.read(metadata_name).decode("utf-8") if metadata_name else ""' \
+	  'meta_lines = metadata.splitlines()' \
+	  'meta_name = next((line.split(":", 1)[1].strip() for line in meta_lines if line.startswith("Name:")), None)' \
+	  'meta_version = next((line.split(":", 1)[1].strip() for line in meta_lines if line.startswith("Version:")), None)' \
+	  'source_py = sorted(p.relative_to(source).as_posix() for p in (source / "fixos").rglob("*.py") if "__pycache__" not in p.parts)' \
+	  'missing = sorted(set(source_py) - set(py_names))' \
+	  'unexpected = sorted(set(py_names) - set(source_py))' \
+	  'mismatched = sorted(n for n in set(source_py) & set(py_names) if (source / n).read_bytes() != payload[n])' \
+	  'errors = []' \
+	  'if meta_name != "fixos":' \
+	  '    errors.append("metadata Name is %r, expected fixos" % (meta_name,))' \
+	  'if meta_version != expected:' \
+	  '    errors.append("metadata Version is %r, expected %r" % (meta_version, expected))' \
+	  'if declared != expected:' \
+	  '    errors.append("pyproject version is %r, expected %r" % (declared, expected))' \
+	  'wheel_parts = wheel.name.split("-")' \
+	  'wheel_version = wheel_parts[1] if len(wheel_parts) > 1 else None' \
+	  'if wheel_version != expected:' \
+	  '    errors.append("wheel filename version is %r, expected %r" % (wheel_version, expected))' \
+	  'if missing:' \
+	  '    errors.append("missing packaged Python files: %s" % (missing,))' \
+	  'if unexpected:' \
+	  '    errors.append("unexpected packaged Python files: %s" % (unexpected,))' \
+	  'if mismatched:' \
+	  '    errors.append("packaged Python files differ from source: %s" % (mismatched,))' \
+	  'status = "FAIL" if errors else "PASS"' \
+	  'report_data = {' \
+	  '    "status": status,' \
+	  '    "sourceRevision": source_rev,' \
+	  '    "wheel": wheel.name,' \
+	  '    "sourceVersion": expected,' \
+	  '    "pyprojectVersion": declared,' \
+	  '    "metadataName": meta_name,' \
+	  '    "metadataVersion": meta_version,' \
+	  '    "sourceFileCount": len(source_py),' \
+	  '    "packagedFileCount": len(py_names),' \
+	  '    "missingFiles": missing,' \
+	  '    "unexpectedFiles": unexpected,' \
+	  '    "contentMismatches": mismatched,' \
+	  '    "errors": errors,' \
+	  '}' \
+	  'report.parent.mkdir(parents=True, exist_ok=True)' \
+	  'report.write_text(json.dumps(report_data, indent=2) + "\n", encoding="utf-8")' \
+	  'print("wheel-verify: %s wheel=%s version=%s files=%d/%d" % (status, wheel.name, meta_version, len(py_names), len(source_py)))' \
+	  'if errors:' \
+	  '    for item in errors:' \
+	  '        print("wheel-verify: ERROR: " + item, file=sys.stderr)' \
+	  '    sys.exit(1)' \
+	  > "$$OUT/verify-wheel.py"; \
+	$(PYTHON) "$$OUT/verify-wheel.py" "$$WHEEL" "." "$$REPORT" VERSION pyproject.toml "$$REV"; \
+	echo "wheel-verify: PASS (report: $$REPORT)"
 
 publish:
 	$(GOAL) -a

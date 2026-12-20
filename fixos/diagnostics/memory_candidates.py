@@ -185,15 +185,20 @@ def capture_memory_snapshot() -> dict[str, int | float]:
     }
 
 
+CRITICAL_MEMORY_PRESSURE_RESOURCES: frozenset[str] = frozenset(
+    {"memory", "swap", "commit", "pressure"}
+)
+
+
 def has_critical_memory_pressure(snapshot: dict[str, Any] | None) -> bool:
-    """Return True when the quick snapshot reports critical RAM or swap pressure."""
+    """Return True when the quick snapshot reports critical RAM, swap, commit or PSI pressure."""
     if not isinstance(snapshot, dict) or not snapshot:
         return False
 
     for alert in snapshot.get("alerts") or ():
         if (
             isinstance(alert, dict)
-            and alert.get("resource") in {"memory", "swap"}
+            and alert.get("resource") in CRITICAL_MEMORY_PRESSURE_RESOURCES
             and alert.get("severity") == "critical"
         ):
             return True
@@ -217,6 +222,22 @@ def has_critical_memory_pressure(snapshot: dict[str, Any] | None) -> bool:
         swap_critical = float(thresholds.get("swap_usage_critical", 90))
         if swap_total > 0 and float(swap.get("percent") or 0.0) >= swap_critical:
             return True
+
+    commit = resources.get("commit") or {}
+    if isinstance(commit, dict):
+        commit_percent = commit.get("percent")
+        if isinstance(commit_percent, (int, float)) and not isinstance(commit_percent, bool):
+            commit_critical = float(thresholds.get("commit_usage_critical", 100))
+            if float(commit_percent) >= commit_critical:
+                return True
+
+    pressure = resources.get("pressure") or {}
+    if isinstance(pressure, dict):
+        memory_pressure = pressure.get("memory_full_avg10")
+        if isinstance(memory_pressure, (int, float)) and not isinstance(memory_pressure, bool):
+            pressure_critical = float(thresholds.get("memory_pressure_full_critical", 10))
+            if float(memory_pressure) >= pressure_critical:
+                return True
 
     return False
 

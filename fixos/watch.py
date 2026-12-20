@@ -134,10 +134,14 @@ class WatchDaemon:
         self._running = False
 
     def _maybe_remediate(self, quick: dict) -> Optional[dict]:
-        """Run bounded, cooldown-gated non-LLM cleanup on critical disk/memory alerts."""
+        """Run bounded, cooldown-gated non-LLM cleanup on critical pressure alerts.
+
+        Swap, over-commit and PSI are included: the 2026-12-11 freeze was swap
+        exhaustion, and a disk-only guard never acted on it.
+        """
         critical_pressure = any(
             alert.get("severity") == "critical"
-            and alert.get("resource") in {"disk", "memory"}
+            and alert.get("resource") in {"disk", "memory", "swap", "commit", "pressure"}
             for alert in quick.get("alerts", [])
         )
         if not critical_pressure:

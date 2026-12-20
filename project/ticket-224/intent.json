@@ -1,0 +1,71 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-224",
+  "summary": "Tolerate filesystem block overhead in cache-only AI IDE test",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-224/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/unit/test_ai_ide_state.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "ef31372b31def805df7001a723aea8b670d1dc34",
+    "targetBranch": "main",
+    "outcome": "Allow one filesystem block of residual user_data_bytes in the cache-only AI IDE state test.",
+    "nonGoals": [
+      "Change production classification or scanner behavior"
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Test-only tolerance for st_blocks accounting; risk already keys on absence of user-data paths.",
+      "components": [
+        {
+          "name": "fixos-ai-ide-test",
+          "paths": [
+            "tests/unit/test_ai_ide_state.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the test change."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_ai_ide_state.py"
+        ],
+        "evidence": "Cache-only root test passes on block accounting."
+      }
+    ]
+  }
+}

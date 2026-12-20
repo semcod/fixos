@@ -4,12 +4,14 @@ Natural language command (ask) for fixOS CLI
 
 import re
 import subprocess
+import sys
 from contextlib import suppress
 
 import click
 import yaml
 
 from fixos.agent.session_core import package_cleanup_guard
+from fixos.cli import ask_profile
 from fixos.nl_router import has_mutation_negation, normalize_nl_text, route_nl_to_uri
 
 _READ_URI_CLI_PROJECTION: dict[str, tuple[str, list[str]]] = {
@@ -365,7 +367,6 @@ Przykłady:
             return
 
         # Safety: modifying commands require confirmation in interactive session or are blocked non-interactively
-        import sys
 
         modifying_keywords = [
             "sudo",
@@ -448,6 +449,35 @@ Przykłady:
         click.echo(yaml.dump(output, default_flow_style=False, allow_unicode=True))
 
 
+def _handle_profile(prompt: str, plan: dict, dry_run: bool) -> bool:
+    """Preview or dispatch just the registered read, without a shell or model."""
+    try:
+        argv = ask_profile.resolve(prompt, plan, _READ_URI_CLI_PROJECTION)
+    except ask_profile.ProfileConflict:
+        output = {"status": "blocked", "reason": "profile_conflict"}
+    else:
+        if argv is None:
+            return False
+        output = {"status": "dry_run", "command": " ".join(argv)}
+        if not dry_run:
+            try:
+                result = subprocess.run(
+                    [sys.executable, "-I", "-m", "fixos", *argv[1:]],
+                    capture_output=True, text=True, shell=False, check=False,
+                )
+            except OSError as exc:
+                output.update(status="error", error=str(exc))
+            else:
+                output = _build_output_dict(
+                    "success" if result.returncode == 0 else "failed",
+                    prompt, "apifit", output["command"], result.returncode,
+                    result.stdout, result.stderr,
+                )
+    output.update(source="apifit", prompt=prompt, operation_id=plan["operation_id"])
+    click.echo(yaml.safe_dump(output, allow_unicode=True))
+    return True
+
+
 def _handle_natural_command(prompt: str, dry_run: bool = False) -> None:
     """
     Handle natural language commands with shared NL-to-URI routing, heuristics, and LLM fallback.
@@ -464,6 +494,9 @@ def _handle_natural_command(prompt: str, dry_run: bool = False) -> None:
             "nl_plan": nl_plan,
         }
         click.echo(yaml.dump(output, default_flow_style=False, allow_unicode=True))
+        return
+
+    if _handle_profile(prompt, nl_plan, dry_run):
         return
 
     prompt_lower = prompt.lower()

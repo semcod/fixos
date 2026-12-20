@@ -1,0 +1,66 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-234",
+  "summary": "Summarize FixOS auto and Lockerless delivery with follow-up tickets",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-234/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/ANALYSIS/FIXOS_AUTO_LOCKERLESS_FOLLOWUP.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "1cd4cce562257e9355bcd951d8103addb5a3787f",
+    "targetBranch": "main",
+    "outcome": "Document FixOS Auto and Lockerless delivery evidence and link actionable open follow-up issues.",
+    "nonGoals": ["Implement the follow-up issues or apply live host changes."],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep one portable repository report with observed results and exact links to the owning issue trackers.",
+      "components": [
+        {
+          "name": "followup-report",
+          "paths": ["docs/ANALYSIS/FIXOS_AUTO_LOCKERLESS_FOLLOWUP.md"]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {"impact": "none", "states": [], "evidence": []},
+      "rollback": "Revert the report commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": ["./project/governance-check.sh", "wellman check"],
+        "evidence": "The report follows the compact analysis document format and distinguishes successful checks from outstanding verification."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": ["gh issue list --repo semcod/fixos --state open", "gh issue view 283 --repo uritime/urtlog", "gh issue view 5 --repo lockerless/lockerless-py"],
+        "evidence": "The linked follow-up tickets were created in their owning repositories and include bounded acceptance criteria."
+      }
+    ]
+  }
+}

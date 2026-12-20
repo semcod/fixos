@@ -1,0 +1,89 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-222",
+  "summary": "Expose AI IDE state and stale state stores in cleanup scans",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-222/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/ai_ide_state.py",
+    "fixos/diagnostics/service_cleanup.py",
+    "fixos/diagnostics/service_scanner.py",
+    "fixos/diagnostics/state_retention.py",
+    "tests/unit/test_ai_ide_state.py",
+    "tests/unit/test_state_retention.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "8c56ccb0464fbd804a2ccce6108e9348fcb2ef01",
+    "targetBranch": "main",
+    "outcome": "Report AI IDE roots with cache/user-data breakdown in cleanup scans, raise the Docker daemon probe timeout default to 20 s, and expose a report-only stale state store scanner.",
+    "nonGoals": [
+      "Delete user data automatically",
+      "Change Docker image/volume cleanup policy",
+      "Add runtime dependencies"
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 8,
+      "maxAffectedComponents": 3,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add a read-only ai_ide_state scanner and a review-only ServiceType.AI_IDE_STATE; keep cleanup commands empty at the root and measure only explicit cache subpaths.",
+      "components": [
+        {
+          "name": "fixos-cleanup-scan",
+          "paths": [
+            "fixos/diagnostics/ai_ide_state.py",
+            "fixos/diagnostics/service_scanner.py",
+            "fixos/diagnostics/service_cleanup.py",
+            "tests/unit/test_ai_ide_state.py"
+          ]
+        },
+        {
+          "name": "fixos-state-retention",
+          "paths": [
+            "fixos/diagnostics/state_retention.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "new diagnostic scanner and ServiceType value"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_ai_ide_state.py tests/unit/test_service_scanner.py"
+        ],
+        "evidence": "Classification and scanner tests pass without real-home access."
+      }
+    ]
+  }
+}

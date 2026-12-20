@@ -1,0 +1,77 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-243",
+  "summary": "Clean checked service caches when the scan runs out of time",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-243/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/cleanup_cmd.py",
+    "fixos/diagnostics/service_cleanup.py",
+    "fixos/diagnostics/service_scanner.py",
+    "tests/unit/test_cleanup_scan_time_limits.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "04604097d23c502882c42167b5392803c23e87b9",
+    "architecture": {
+      "components": [
+        {
+          "name": "service cache scan",
+          "paths": [
+            "fixos/cli/cleanup_cmd.py",
+            "fixos/diagnostics/service_scanner.py",
+            "fixos/diagnostics/service_cleanup.py",
+            "tests/unit/test_cleanup_scan_time_limits.py"
+          ]
+        }
+      ],
+      "dataChanges": [],
+      "decision": "Plan cleanup from the services already checked when the service scan runs out of time.",
+      "interfaceChanges": [],
+      "responsibilityChanges": false,
+      "rollback": "Revert the commit.",
+      "status": "accepted",
+      "ui": {
+        "evidence": [],
+        "impact": "none",
+        "states": []
+      }
+    },
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 4,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "nonGoals": [
+      "No change to deletion safety checks."
+    ],
+    "outcome": "A service cache scan that runs out of time still cleans the services it has checked.",
+    "runtimeDependencies": [],
+    "targetBranch": "main",
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_cleanup_scan_time_limits.py"
+        ],
+        "evidence": "A partial plan holds only the services already checked."
+      }
+    ]
+  }
+}

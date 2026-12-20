@@ -43,7 +43,7 @@
     },
     {
       "id": "wellmanifest/nohardcode",
-      "minimumLevel": "S0"
+      "minimumLevel": "S1"
     },
     {
       "id": "wellmanifest/poa",
@@ -54,8 +54,16 @@
       "minimumLevel": "S3"
     },
     {
+      "id": "wellmanifest/python",
+      "minimumLevel": "S1"
+    },
+    {
       "id": "wellmanifest/reuse",
       "minimumLevel": "S3"
+    },
+    {
+      "id": "wellmanifest/semver",
+      "minimumLevel": "S1"
     },
     {
       "id": "wellmanifest/ticket-lifecycle",

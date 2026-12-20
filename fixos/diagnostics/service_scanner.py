@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -62,6 +63,7 @@ class ServiceType(Enum):
     VSCODE = "vscode"
     JETBRAINS = "jetbrains"
     CURSOR = "cursor"
+    AI_IDE_STATE = "ai_ide_state"
     HUGGINGFACE = "huggingface"
     AWS = "aws"
     GCLOUD = "gcloud"
@@ -230,6 +232,15 @@ class ServiceDataScanner:
             "~/.config/Cursor/logs",
             "~/.cursor/extensions",
         ],
+        ServiceType.AI_IDE_STATE: [
+            "~/.codex",
+            "~/.qoder",
+            "~/.config/qoder",
+            "~/.config/Cursor",
+            "~/.config/Windsurf",
+            "~/.config/Code",
+            "~/.config/VSCodium",
+        ],
         ServiceType.JETBRAINS: [
             "~/.cache/JetBrains",
             "~/.local/share/JetBrains/*/caches",
@@ -308,6 +319,10 @@ class ServiceDataScanner:
         self._docker_usage_failed = False
         self._docker_usage_timed_out = False
         self.scan_warnings: list[str] = []
+        # Entries of the services already checked, so that a caller with a time
+        # limit can use them; ``stop_requested`` ends the scan between services.
+        self.partial_results: list[ServiceDataInfo] = []
+        self.stop_requested = threading.Event()
         self._path_measurements: dict[str, PathMeasurement] = {}
 
     @staticmethod
@@ -449,11 +464,15 @@ class ServiceDataScanner:
         from .cache_discovery import discover_additional_caches
 
         results: list[ServiceDataInfo] = []
+        self.partial_results = []
         for service_type in ServiceType:
+            if self.stop_requested.is_set():
+                return results
             if service_type in self._SKIP_ENUM_SCAN:
                 continue
             service_data = self.scan_service(service_type)
             results.extend(service_data)
+            self.partial_results.extend(service_data)
 
         results = self._deduplicate_cross_service_overlaps(results)
         covered_paths = self._collect_covered_paths(results)
@@ -617,6 +636,36 @@ class ServiceDataScanner:
     ) -> ServiceDataInfo | None:
         """Analyze a specific service path."""
         try:
+            if service_type == ServiceType.AI_IDE_STATE:
+                from .ai_ide_state import report_for_root
+
+                report = report_for_root(Path(path))
+                if report is None:
+                    return None
+                size_mb = report.total_bytes / (1024 * 1024)
+                if size_mb < self.threshold_mb:
+                    return None
+                return ServiceDataInfo(
+                    service_type=service_type,
+                    name=report.label,
+                    path=str(report.root),
+                    size_mb=round(size_mb, 2),
+                    size_gb=round(size_mb / 1024, 3),
+                    description=(
+                        "AI IDE state root: safe cache plus user history/workspaces; "
+                        "review before deleting (root is never bulk-removed)"
+                    ),
+                    can_cleanup=False,
+                    cleanup_command="",
+                    preview_command=ServiceCleaner.get_preview_command(
+                        service_type, str(report.root)
+                    ),
+                    safe_to_cleanup=False,
+                    impact="high" if size_mb / 1024 > 1.0 else "medium",
+                    items_count=None,
+                    details=report.as_dict(),
+                    risk_level=report.risk_level,
+                )
             self._path_measurements.pop(path, None)
             size_mb = self.measure_service_size_mb(service_type, path)
             measurement = self._path_measurements.get(path)
@@ -1039,7 +1088,12 @@ class ServiceDataScanner:
             if self._docker_usage_failed:
                 return None
 
-        timeout_s = int(os.environ.get("FIXOS_DOCKER_TIMEOUT", "5"))
+        raw_timeout = os.environ.get("FIXOS_DOCKER_TIMEOUT", "20")
+        try:
+            timeout_s = int(raw_timeout)
+        except ValueError:
+            timeout_s = 20
+        timeout_s = max(5, min(120, timeout_s))
         self._docker_usage_failed = True
         self._docker_usage_timed_out = False
         try:
@@ -1054,8 +1108,8 @@ class ServiceDataScanner:
             self._docker_usage_timed_out = True
             self.scan_warnings.append(
                 f"Docker: `docker system df` nie odpowiedział w {timeout_s} s — "
-                "rozmiar Dockera nieznany; ograniczony prune cache buildów nadal "
-                "jest dostępny do świadomego wyboru."
+                "rozmiar Dockera nieznany; zwiększ FIXOS_DOCKER_TIMEOUT lub użyj "
+                "ograniczonego prune cache buildów."
             )
             return None
         except OSError:
@@ -1184,6 +1238,16 @@ class ServiceDataScanner:
             return os.stat(path).st_dev == root_dev
         except OSError:
             return False
+
+    def get_partial_cleanup_plan(self) -> dict[str, Any] | None:
+        """Stop the running scan and plan only the services already checked."""
+        self.stop_requested.set()
+        checked = list(self.partial_results)
+        if not checked:
+            return None
+        services = self._deduplicate_cross_service_overlaps(checked)
+        services.sort(key=lambda x: x.size_mb, reverse=True)
+        return self._cleaner.get_cleanup_plan(None, services=services)
 
     def get_cleanup_plan(
         self, selected_services: list[str] | None = None

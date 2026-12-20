@@ -615,6 +615,14 @@ CANONICAL_OPERATIONS: tuple[OperationSpec, ...] = (
         "Inspect desktop thumbnail cache, GStreamer plugins, and thumbnailer entries.",
         ("plugin:thumbnails",),
     ),
+    _cli_only_op(
+        "plugin_autonomy",
+        "fixos://plugins/autonomy",
+        "fixos.plugin.autonomy",
+        "Local autonomy services diagnostic plugin",
+        "Inspect local Planfile discovery endpoint health and surface container recovery steps.",
+        ("plugin:autonomy",),
+    ),
 )
 
 

@@ -21,16 +21,21 @@ anything that needs elevated privileges.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 DEFAULT_FREE_TARGET_GB = 10.0
 DEFAULT_RELEASE_CACHE_MIN_DAYS = 7.0
 DEFAULT_DOCKER_IMAGE_MIN_DAYS = 14.0
 DOCKER_CALL_TIMEOUT_SECONDS = 30
+DEFAULT_SERVICE_SCAN_TIMEOUT_SECONDS = 30.0
+DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS = 30.0
+_DOCKER_ID_RE = re.compile(r"[0-9a-f]{12,64}")
 _RELEASE_PARENT_NAMES = frozenset({"releases", "release", "snapshots"})
 
 
@@ -263,55 +268,121 @@ def docker_remove_ephemeral_unused_images(
 
 
 def _parse_docker_created(value: str) -> float:
-    for fmt in ("%Y-%m-%d %H:%M:%S %z", "%Y-%m-%d %H:%M:%S"):
+    """Return the epoch time of a ``docker images`` ``CreatedAt`` value, 0.0 if unreadable.
+
+    Docker appends a zone name (``+0100 CET``). Only the numeric offset counts.
+    """
+    parts = value.split()
+    for count, fmt in ((3, "%Y-%m-%d %H:%M:%S %z"), (2, "%Y-%m-%d %H:%M:%S")):
         try:
-            return time.mktime(time.strptime(value.strip(), fmt))
+            return datetime.strptime(" ".join(parts[:count]), fmt).timestamp()
         except ValueError:
             continue
     return 0.0
+
+
+def _docker_image_is_used(
+    image_id: str, names: Iterable[str], used_ids: set[str], used_names: set[str]
+) -> bool:
+    """Match an image against every reference form that ``docker ps`` prints.
+
+    Containers show ``repo:tag``, ``repo`` (meaning ``repo:latest``), a full ID,
+    or a short ID once the tag has moved to a newer image.
+    """
+    bare = image_id.removeprefix("sha256:")
+    for ref in (*used_ids, *used_names):
+        if _DOCKER_ID_RE.fullmatch(ref) and bare.startswith(ref):
+            return True
+    return any(
+        name in used_names or name.removesuffix(":latest") in used_names
+        for name in names
+    )
+
+
+def _docker_pullable_image_ids(image_ids: list[str], timeout: int) -> set[str]:
+    """Return the IDs that have a registry digest, so they can be pulled again.
+
+    Images that vanish during the call make ``inspect`` fail, but the other
+    lines stay valid. An image without a line is treated as not pullable.
+    """
+    _, out = docker_call(
+        ["image", "inspect", "--format", "{{.Id}}\t{{len .RepoDigests}}", *image_ids],
+        timeout,
+    )
+    pullable: set[str] = set()
+    for line in out.splitlines():
+        image_id, _, digests = line.strip().partition("\t")
+        if digests.isdigit() and int(digests) > 0:
+            pullable.add(image_id)
+    return pullable
 
 
 def docker_remove_unused_old_images(
     min_days: float = DEFAULT_DOCKER_IMAGE_MIN_DAYS,
     timeout: int = DOCKER_CALL_TIMEOUT_SECONDS,
 ) -> TierResult:
-    """Remove images referenced by no container and older than ``min_days``."""
+    """Remove old images that no container references and a registry can provide.
+
+    Images that exist only on this computer are kept and counted. Removal never
+    uses force, so the daemon still refuses an image that came into use.
+    """
+    tier = "docker-unused-images"
     used = _docker_used_image_refs(timeout)
     if used is None:
-        return TierResult(
-            "docker-unused-images", attempted=False, skipped_reason="docker unavailable"
-        )
-    used_ids, used_names = used
+        return TierResult(tier, attempted=False, skipped_reason="docker unavailable")
     ok, out = docker_call(
-        ["images", "--format", "{{.ID}}\t{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}"],
+        [
+            "images",
+            "--no-trunc",
+            "--format",
+            "{{.ID}}\t{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}",
+        ],
         timeout,
     )
     if not ok:
-        return TierResult("docker-unused-images", attempted=False, skipped_reason=out)
+        return TierResult(tier, attempted=False, skipped_reason=out)
     cutoff = time.time() - min_days * 86400.0
-    candidates: list[str] = []
+    # One image can have several names. Decide once for all of them.
+    names: dict[str, list[str]] = {}
+    created: dict[str, float] = {}
     for line in out.splitlines():
         parts = [p.strip() for p in line.split("\t")]
         if len(parts) != 3:
             continue
-        image_id, name, created = parts
-        if image_id in used_ids or name in used_names or name.startswith("<none>:"):
-            continue
-        if (
-            _parse_docker_created(created) == 0.0
-            or _parse_docker_created(created) > cutoff
+        image_id, name, created_at = parts
+        names.setdefault(image_id, []).append(name)
+        created[image_id] = _parse_docker_created(created_at)
+    unreadable = 0
+    old: list[str] = []
+    for image_id, image_names in names.items():
+        if any("<none>" in name for name in image_names) or _docker_image_is_used(
+            image_id, image_names, *used
         ):
             continue
-        candidates.append(image_id)
-    if not candidates:
-        return TierResult("docker-unused-images")
-    # Batched rmi: conflicting (multi-repo) images are skipped by the daemon.
-    ok, out = docker_call(["rmi", *candidates], timeout)
-    if not ok:
-        return TierResult(
-            "docker-unused-images", attempted=False, skipped_reason=out[:200]
-        )
-    return TierResult("docker-unused-images")
+        if created[image_id] == 0.0:
+            unreadable += 1
+        elif created[image_id] <= cutoff:
+            old.append(image_id)
+    pullable = _docker_pullable_image_ids(old, timeout) if old else set()
+    removed = refused = 0
+    for image_id in old:
+        if image_id not in pullable:
+            continue
+        ok, out = docker_call(["rmi", *names[image_id]], timeout)
+        if ok:
+            removed += 1
+            continue
+        refused += 1
+        if "timed out" in out:
+            break  # A busy daemon would make every further image wait as long.
+    local_only = len(old) - len(pullable)
+    counts = (
+        (removed, "usunięto obrazów"),
+        (local_only, "zachowano obrazów istniejących tylko lokalnie"),
+        (unreadable, "pominięto obrazów z nieczytelną datą"),
+        (refused, "nie udało się usunąć obrazów"),
+    )
+    return TierResult(tier, note=", ".join(f"{text}: {n}" for n, text in counts if n))
 
 
 def run_free_target_ladder(
@@ -347,10 +418,11 @@ def run_free_target_ladder(
         report.tiers.append(result)
         report.ended_free_bytes = after
         if result.attempted:
+            detail = result.skipped_reason or result.note
             outcome = "symulacja" if dry_run else f"zwolniono {result.bytes_freed / 1024**3:.2f} GB"
             echo(
                 f"  • {result.name}: {outcome}"
-                + (f" ({result.skipped_reason})" if result.skipped_reason else "")
+                + (f" ({detail})" if detail else "")
             )
         else:
             echo(f"  • {result.name}: pominięto ({result.skipped_reason})")
@@ -361,20 +433,177 @@ def run_free_target_ladder(
     return report
 
 
-def print_privileged_hints(goal_gb: float, report: LadderReport) -> None:
+def sudo_noninteractive_available(timeout: float = 5.0) -> bool:
+    """Return True when passwordless `sudo -n true` succeeds on this host."""
+    try:
+        proc = subprocess.run(
+            ["sudo", "-n", "true"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def journal_vacuum_tier(
+    size: str = "500M",
+    *,
+    dry_run: bool = False,
+    interactive: bool = False,
+) -> TierResult:
+    """Vacuum systemd journal to ``size`` as a privileged free-target tier."""
+    from fixos.cli._cleanup_space import (
+        _journal_usage_bytes,
+        _run_cmd,
+        _size_bytes,
+    )
+
+    try:
+        usage = _run_cmd(["journalctl", "--disk-usage"])
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return TierResult("journal-vacuum", attempted=False, skipped_reason=str(exc)[:200])
+    if usage.returncode != 0:
+        return TierResult(
+            "journal-vacuum",
+            attempted=False,
+            skipped_reason="journalctl niedostępny",
+        )
+    current = _journal_usage_bytes(usage.stdout or "")
+    target = _size_bytes(size)
+    if current is not None and target is not None and current <= target:
+        return TierResult("journal-vacuum", attempted=True, note=f"już <= {size}")
+    cmd = [*([ "sudo" ] if interactive else ["sudo", "-n"]), "journalctl", f"--vacuum-size={size}"]
+    if dry_run:
+        return TierResult("journal-vacuum", attempted=True, note=f"symulacja: {' '.join(cmd)}")
+    try:
+        res = _run_cmd(cmd, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return TierResult("journal-vacuum", attempted=False, skipped_reason=str(exc)[:200])
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout or "sudo/journalctl error").strip()[:200]
+        return TierResult("journal-vacuum", attempted=False, skipped_reason=detail)
+    return TierResult("journal-vacuum", attempted=True)
+
+
+def snap_old_tier(
+    *,
+    dry_run: bool = False,
+    interactive: bool = False,
+    retain: int = 2,
+) -> TierResult:
+    """Cap `refresh.retain` and remove disabled snap revisions cleanly."""
+    from fixos.cli._cleanup_space import (
+        _ensure_snap_refresh_retain,
+        _run_cmd,
+        _snap_disabled_revisions,
+        _with_sudo_mode,
+    )
+
+    retain_ok, retain_detail = _ensure_snap_refresh_retain(
+        target=retain, dry_run=dry_run, yes=not interactive
+    )
+    candidates = _snap_disabled_revisions()
+    if candidates is None and not retain_ok:
+        return TierResult(
+            "snap-old",
+            attempted=False,
+            skipped_reason=retain_detail or "snap niedostępny",
+        )
+    if not candidates:
+        note = retain_detail if retain_ok else "brak wyłączonych rewizji"
+        return TierResult("snap-old", attempted=True, note=note)
+    if dry_run:
+        return TierResult(
+            "snap-old",
+            attempted=True,
+            note=f"symulacja: {len(candidates)} wyłączonych rewizji",
+        )
+    failures: list[str] = []
+    for item in candidates:
+        cmd = _with_sudo_mode(item["command"], noninteractive=not interactive)
+        try:
+            res = _run_cmd(cmd, timeout=300)
+            if res.returncode != 0:
+                failures.append((res.stderr or res.stdout or "błąd").strip()[:120])
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            failures.append(str(exc)[:120])
+    if len(failures) == len(candidates):
+        return TierResult("snap-old", attempted=False, skipped_reason=failures[0])
+    return TierResult("snap-old", attempted=True)
+
+
+def syslog_rotations_tier(
+    *,
+    dry_run: bool = False,
+    interactive: bool = False,
+    log_dir: Path = Path("/var/log"),
+) -> TierResult:
+    """Remove rotated `/var/log/syslog.<N>*` files when space goal is unmet."""
+    from fixos.cli._cleanup_space import _run_cmd, _syslog_rotation_candidates
+
+    candidates = _syslog_rotation_candidates(log_dir=log_dir)
+    if not candidates:
+        return TierResult("syslog-rotations", attempted=True, note="brak starych rotacji")
+    sudo = ["sudo"] if interactive else ["sudo", "-n"]
+    paths = [str(item["path"]) for item in candidates]
+    if dry_run:
+        return TierResult(
+            "syslog-rotations",
+            attempted=True,
+            note=f"symulacja: {len(paths)} plików",
+        )
+    try:
+        res = _run_cmd([*sudo, "rm", "-f", "--", *paths], timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return TierResult("syslog-rotations", attempted=False, skipped_reason=str(exc)[:200])
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout or "sudo/rm error").strip()[:200]
+        return TierResult("syslog-rotations", attempted=False, skipped_reason=detail)
+    return TierResult("syslog-rotations", attempted=True)
+
+
+def print_privileged_hints(
+    goal_gb: float,
+    report: LadderReport,
+    attempted_privileged: Iterable[str] = (),
+) -> None:
     """Print exact next steps needing privileges when the goal is unmet."""
     if report.goal_reached:
         return
+    attempted_set = set(attempted_privileged)
+    hints: list[tuple[str, list[str]]] = [
+        (
+            "snap-old",
+            [
+                "  sudo snap set system refresh.retain=2   # ogranicz przyszłe rewizje",
+                "  snap list --all | awk '/disabled/{print $1, $3}' | "
+                'while read n r; do sudo snap remove "$n" --revision="$r"; done',
+            ],
+        ),
+        (
+            "journal-vacuum",
+            ["  sudo journalctl --vacuum-size=500M      # przycięcie dziennika"],
+        ),
+        (
+            "syslog-rotations",
+            ["  sudo rm /var/log/syslog.[0-9].gz        # stare rotacje sysloga"],
+        ),
+    ]
+    remaining = [line for tier_name, lines in hints if tier_name not in attempted_set for line in lines]
     gap_gb = (report.goal_bytes - report.ended_free_bytes) / 1024**3
     print()
+    if not remaining:
+        print(
+            f"Brakuje ~{gap_gb:.1f} GB do celu {goal_gb:.1f} GB; "
+            "pule uprzywilejowane (journal, snap, syslog) zostały już sprawdzone."
+        )
+        return
     print(
         f"Brakuje ~{gap_gb:.1f} GB do celu {goal_gb:.1f} GB. "
-        "Kolejne pule wymagają uprawnień — wykonaj ręcznie:"
+        "Kolejne pule wymagają uprawnień — wykonaj ręcznie lub użyj `--privileged`:"
     )
-    print("  sudo snap set system refresh.retain=2   # ogranicz przyszłe rewizje")
-    print(
-        "  snap list --all | awk '/disabled/{print $1, $3}' | "
-        'while read n r; do sudo snap remove "$n" --revision="$r"; done'
-    )
-    print("  sudo journalctl --vacuum-size=500M      # przycięcie dziennika")
-    print("  sudo rm /var/log/syslog.[0-9].gz        # stare rotacje sysloga")
+    for line in remaining:
+        print(line)
