@@ -893,6 +893,7 @@ def test_docker_remove_unused_old_images_reports_skipped_younger_and_local_bytes
 
 def test_free_gb_dry_run_bounds_slow_projects_scan(monkeypatch, capsys):
     import threading
+
     import fixos.cli._cleanup_free_target as target
     import fixos.cli._cleanup_space as space
     import fixos.diagnostics.state_retention as state_retention
