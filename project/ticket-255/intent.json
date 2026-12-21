@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-255",
+  "summary": "chore(governance): adopt wellmanifest/docs 68b1ded and resolve manifest packaging overlap",
+  "workstream": "governance",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-255/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".governance/docs.json",
+    ".governance/manifest.json"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "55cff4c0182883cd9e6919383fc2e600ef515e16",
+    "targetBranch": "main",
+    "outcome": "Update .governance/docs.json to wellmanifest/docs 68b1ded, remove duplicate packaging paths (VERSION, setup.py, pyproject.toml) from governance.ownedPaths in .governance/manifest.json, and update the manifest SHA-256 in .governance/standard-adoption.json.",
+    "nonGoals": [
+      "Executing create_adoption_lock.py --upgrade in this prerequisite commit.",
+      "Modifying application code or integration documents."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep packaging declarations exclusively under coordination.workstreams.integration and refresh the docs adoption pin and manifest digest.",
+      "components": [
+        {
+          "name": "governance",
+          "paths": [
+            ".governance/docs.json",
+            ".governance/manifest.json",
+            ".governance/standard-adoption.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert .governance/docs.json, .governance/manifest.json, and .governance/standard-adoption.json together."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Governance and Wellman checks pass and packaging ownership overlap is cleared."
+      }
+    ]
+  }
+}
