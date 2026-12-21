@@ -62,9 +62,7 @@
           ".subactor/**",
           ".github/copilot-instructions.md",
           ".github/workflows/multi-system-tests.yml",
-          "VERSION",
           "wellmanifest_governance.py",
-          "setup.py",
           "errors/**",
           ".gitattributes",
           ".githooks/commit-msg",
@@ -72,7 +70,6 @@
           ".githooks/pre-push",
           ".github/workflows/new-project-branch-hygiene.yml",
           ".github/workflows/new-project-governance.yml",
-          "pyproject.toml",
           "scripts/install-agent-hosts.sh",
           "worktree-guard.yaml",
           "Since no actual code in*/**"
