@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-248",
+  "summary": "fix(diagnostics): avoid setting S_IXUSR on regular files in _remove_tree retry",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-248/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/host_anomalies.py",
+    "tests/unit/test_host_anomalies.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "b7f72aa7bdb180485b443243234d58ecac57d69a",
+    "targetBranch": "main",
+    "outcome": "Update _remove_tree.retry in fixos/diagnostics/host_anomalies.py so S_IRWXU is applied only to directories and regular files receive only S_IWUSR without S_IXUSR, with deterministic regression coverage.",
+    "nonGoals": [
+      "Modifying symlinks or entries not owned by the current UID, or changing unrelated removal/scan policy"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Check lstat st_mode in _remove_tree.retry: apply stat.S_IRWXU only when stat.S_ISDIR(st_mode), and apply stat.S_IWUSR when stat.S_ISREG(st_mode).",
+      "components": [
+        {
+          "name": "host-anomalies",
+          "paths": [
+            "fixos/diagnostics/host_anomalies.py",
+            "tests/unit/test_host_anomalies.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "evidence": [],
+        "impact": "none",
+        "states": []
+      },
+      "rollback": "Revert ticket-248 commit touching host_anomalies.py and test_host_anomalies.py."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONPATH=. .venv/bin/python -m pytest -q tests/unit/test_host_anomalies.py",
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Regular files left behind on failed unlink retry gain only S_IWUSR and never S_IXUSR, while read-only owned directories are chmodded S_IRWXU and removed cleanly."
+      }
+    ]
+  }
+}
