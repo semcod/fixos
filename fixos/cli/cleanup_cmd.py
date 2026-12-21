@@ -17,6 +17,7 @@ from contextlib import nullcontext, redirect_stdout
 
 import click
 
+from fixos.cli._cleanup_ai_sessions import _cleanup_ai_sessions
 from fixos.cli._cleanup_artifacts import _cleanup_artifacts
 from fixos.cli._cleanup_docker_volumes import _cleanup_docker_volumes
 
@@ -67,6 +68,7 @@ from fixos.core.service_cleanup_usecase import (
     resolve_cleanup_route,
     verify_service_cleanup_readback,
 )
+from fixos.diagnostics.ai_sessions import DEFAULT_AI_SESSIONS_RETENTION_DAYS
 from fixos.diagnostics.docker_startup_optimizer import (
     DEFAULT_DOCKER_STALE_SERVICE_DAYS,
     DockerStartupOptimizer,
@@ -2256,6 +2258,17 @@ def _run_free_target_mode(
     ),
 )
 @click.option(
+    "--ai-sessions",
+    "ai_sessions",
+    is_flag=True,
+    default=False,
+    help=(
+        "Usuń stare sesje i transkrypty agentów AI (Codex, Antigravity, Claude) "
+        f"starsze niż --days (domyślnie {DEFAULT_AI_SESSIONS_RETENTION_DAYS}); "
+        "otwarte sesje i metadane są chronione"
+    ),
+)
+@click.option(
     "--venvs-old",
     is_flag=True,
     help="Stare venv/.venv w nieaktywnych projektach; domyślnie 30 dni",
@@ -2372,6 +2385,7 @@ def cleanup_services(
     thumbnails_cleanup,
     state_old,
     projects_old,
+    ai_sessions,
     venvs_old,
     projects_path,
     days,
@@ -2485,6 +2499,7 @@ def cleanup_services(
         thumbnails_cleanup=thumbnails_cleanup,
         state_old=state_old,
         projects_old=projects_old,
+        ai_sessions=ai_sessions,
         venvs_old=venvs_old,
         projects_path=projects_path,
         days=days,
@@ -2551,6 +2566,14 @@ def _dispatch_space_action(req: CleanupCliRequest, route: CleanupRouteDecision) 
             y,
             days=int(eff) if eff is not None else PROJECT_SCAN_STALE_DAYS,
             base_dir=req.projects_path,
+        ),
+        "ai-sessions": lambda j, d, lst, y: _cleanup_ai_sessions(
+            j,
+            d,
+            lst,
+            y,
+            days=int(eff) if eff is not None else DEFAULT_AI_SESSIONS_RETENTION_DAYS,
+            match=[t.strip() for t in (req.match or "").split(",") if t.strip()],
         ),
     }
     handlers[route.action_name](req.json_output, req.dry_run, req.list_only, req.yes)

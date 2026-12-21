@@ -106,3 +106,30 @@ def test_scan_stale_state_stores_requires_old_and_large(tmp_path):
     stores = scan_stale_state_stores(days=14, roots=[tmp_path], min_bytes=1024 * 1024)
     assert [store.path.name for store in stores] == ["old-store"]
     assert stores[0].bytes >= 2 * 1024 * 1024
+
+
+def test_scan_ai_ide_state_classifies_antigravity_and_claude(tmp_path):
+    home = tmp_path / "home"
+    config = home / ".config"
+    data = home / ".local" / "share"
+    _write(home / ".gemini" / "antigravity-cli" / "cache" / "idx.bin", 2)
+    _write(home / ".gemini" / "antigravity-cli" / "conversations" / "old.db", 5)
+    _write(home / ".claude" / "debug" / "trace.log", 1)
+    _write(home / ".claude" / "projects" / "proj-a" / "session.jsonl", 4)
+
+    reports = {
+        report.label: report
+        for report in scan_ai_ide_state(home=home, config_home=config, data_home=data)
+    }
+
+    ag = reports["Antigravity CLI"]
+    assert ag.cache_bytes == pytest.approx(2 * 1024 * 1024, rel=0.02)
+    assert ag.user_data_bytes == pytest.approx(5 * 1024 * 1024, rel=0.02)
+    assert (home / ".gemini" / "antigravity-cli" / "cache") in ag.cache_paths
+    assert (home / ".gemini" / "antigravity-cli" / "conversations") in ag.user_data_paths
+
+    claude = reports["Claude"]
+    assert claude.cache_bytes == pytest.approx(1 * 1024 * 1024, rel=0.02)
+    assert claude.user_data_bytes == pytest.approx(4 * 1024 * 1024, rel=0.02)
+    assert (home / ".claude" / "debug") in claude.cache_paths
+    assert (home / ".claude" / "projects") in claude.user_data_paths
