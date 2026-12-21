@@ -1,0 +1,83 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-250",
+  "summary": "fix(cli): forward --dry-run to HITL session in fix command",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-250/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/fix_cmd.py",
+    "tests/unit/test_fix_cmd_dry_run.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "delivery": {
+    "acceptedBaseSha": "49899e41ce30c64a28931876eefb1f6806448174",
+    "targetBranch": "main",
+    "outcome": "Forward dry_run=dry_run from _run_agent_session in fixos/cli/fix_cmd.py into run_hitl_session so fixos fix --dry-run enforces preview-only mode in HITL too (Closes #302).",
+    "nonGoals": [
+      "No changes to autonomous or disk-cleanup CLI flags already receiving dry_run.",
+      "No changes outside fixos/cli/fix_cmd.py and its dedicated unit test.",
+      "No new runtime dependency."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Pass dry_run=dry_run at the existing run_hitl_session(...) call in _run_agent_session within fixos/cli/fix_cmd.py and add deterministic unit tests in tests/unit/test_fix_cmd_dry_run.py.",
+      "components": [
+        {
+          "name": "fix-cli",
+          "paths": [
+            "fixos/cli/fix_cmd.py",
+            "tests/unit/test_fix_cmd_dry_run.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the 1-line parameter forwarding in fixos/cli/fix_cmd.py and delete tests/unit/test_fix_cmd_dry_run.py."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          ".venv/bin/python -m pytest -q tests/unit/test_fix_cmd_dry_run.py"
+        ],
+        "evidence": "_run_agent_session and Click fix --mode hitl --dry-run forward dry_run=True to run_hitl_session without invoking run_command."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Governance and Wellman standards checks pass with zero errors."
+      }
+    ]
+  },
+  "integrationTicket": null
+}

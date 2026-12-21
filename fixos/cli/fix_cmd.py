@@ -129,6 +129,7 @@ def _run_agent_session(
             diagnostics=data,
             config=cfg,
             show_data=cfg.show_anonymized_data,
+            dry_run=dry_run,
         )
 
 
