@@ -353,7 +353,7 @@ def test_remove_tree_retry_preserves_non_exec_mode_on_regular_files_and_removes_
     real_unlink = os.unlink
 
     def fail_data_unlink(path, *args, **kwargs):
-        if Path(path) == data_file:
+        if Path(path).name == data_file.name:
             raise PermissionError(errno.EACCES, "Permission denied", str(path))
         return real_unlink(path, *args, **kwargs)
 
@@ -367,6 +367,7 @@ def test_remove_tree_retry_preserves_non_exec_mode_on_regular_files_and_removes_
         mode = data_file.stat().st_mode
         assert (mode & stat.S_IXUSR) == 0
         assert (mode & stat.S_IWUSR) != 0
+        assert (keep_dir.stat().st_mode & stat.S_IRWXU) == stat.S_IRWXU
     finally:
         if keep_dir.exists():
             keep_dir.chmod(stat.S_IRWXU)
