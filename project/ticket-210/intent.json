@@ -1,0 +1,99 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-210",
+  "summary": "Autonomy health: detect restart-loop units in user and system scope",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-210/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/autonomy_health.py",
+    "tests/unit/test_autonomy_health.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "delivery": {
+    "acceptedBaseSha": "4c6af4303c99b12679bbb8c02b25d2d801ffce24",
+    "targetBranch": "main",
+    "outcome": "fixos quick --autonomy reports permanent systemd restart loops in both user and system scope with bounded, fail-open evidence collection",
+    "nonGoals": [
+      "No unit state changes (stop/start/restart) from diagnostics",
+      "No systemctl call without a timeout",
+      "No changes outside autonomy_health and its unit test",
+      "No new runtime dependency"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Extend _inspect_systemd_units with one bounded 'systemctl show *.service' query per manager, filter by the existing autonomy keywords and raise one autonomy_restart_loop alert; query failures keep the previous fail-open result.",
+      "components": [
+        {
+          "name": "autonomy-health",
+          "paths": [
+            "fixos/diagnostics/autonomy_health.py",
+            "tests/unit/test_autonomy_health.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "collect_autonomy_health systemd.restart_loops (additive)"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the unmerged ticket branch; the change is additive"
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_autonomy_health.py"
+        ],
+        "evidence": "restart-loop test asserts a user and a system unit"
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q tests/unit/test_autonomy_health.py"
+        ],
+        "evidence": "unrelated high-restart unit is excluded by the keyword filter"
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "pytest -q tests/unit/test_autonomy_health.py"
+        ],
+        "evidence": "alert resource autonomy_restart_loop carries unit, scope and restarts"
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "pytest -q tests/unit/test_autonomy_health.py"
+        ],
+        "evidence": "timeout test keeps available=false and error=timeout"
+      }
+    ]
+  },
+  "integrationTicket": null
+}

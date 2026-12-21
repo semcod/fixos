@@ -274,3 +274,75 @@ def test_cli_quick_autonomy_flag_json(monkeypatch):
     payload = json.loads(res.output)
     assert payload["autonomy"]["schema"] == autonomy_health.AUTONOMY_HEALTH_SCHEMA
     assert payload["autonomy"]["status"] == "ok"
+
+
+def test_restart_loop_units_detected_across_user_and_system_scope(
+    tmp_path: Path, monkeypatch
+):
+    now = datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc)
+    _write_budget_config(tmp_path / ".config", max_load_per_cpu=6.0)
+
+    def _fake_run(cmd, **_kwargs):
+        args = list(cmd)[1:]
+        if "--state=failed" in args:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if "show" in args and "--user" in args:
+            return SimpleNamespace(
+                returncode=0,
+                stdout=(
+                    "Id=willman-hub.service\n"
+                    "NRestarts=97\n"
+                    "ActiveState=activating\n"
+                    "SubState=auto-restart\n"
+                    "\n"
+                    "Id=unrelated-print.service\n"
+                    "NRestarts=500\n"
+                    "ActiveState=activating\n"
+                    "SubState=auto-restart\n"
+                    "\n"
+                    "Id=stable.service\n"
+                    "NRestarts=0\n"
+                    "ActiveState=active\n"
+                    "SubState=running\n"
+                ),
+                stderr="",
+            )
+        if "show" in args:
+            return SimpleNamespace(
+                returncode=0,
+                stdout=(
+                    "Id=subactor-supervisor.service\n"
+                    "NRestarts=116\n"
+                    "ActiveState=activating\n"
+                    "SubState=auto-restart\n"
+                ),
+                stderr="",
+            )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(autonomy_health.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(autonomy_health.shutil, "which", lambda cmd: "/usr/bin/systemctl")
+    monkeypatch.setattr(autonomy_health.subprocess, "run", _fake_run)
+    monkeypatch.setattr(os, "getloadavg", lambda: (4.0, 3.0, 2.0), raising=False)
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+
+    report = autonomy_health.collect_autonomy_health(
+        home=tmp_path, now=now, emit_urtlog=False
+    )
+
+    loops = report["systemd"]["restart_loops"]
+    assert [item["unit"] for item in loops] == [
+        "subactor-supervisor.service",
+        "willman-hub.service",
+    ]
+    assert loops[0]["scope"] == "system"
+    assert loops[1]["scope"] == "user"
+    assert [item["restarts"] for item in loops] == [116, 97]
+    assert report["status"] == "critical"
+    alert = next(
+        item
+        for item in report["alerts"]
+        if item["resource"] == "autonomy_restart_loop"
+    )
+    assert "willman-hub.service" in alert["message"]
+    assert any("subactor-supervisor.service" in hint for hint in report["recommendations"])
