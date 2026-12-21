@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-247",
+  "summary": "Index FixOS Auto and Lockerless follow-up report",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-247/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".governance/standard-adoption.json",
+    "docs/README.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "5ababf2e4cbce05c8628bab5d5c1ab3107e34c55",
+    "targetBranch": "main",
+    "outcome": "Index docs/ANALYSIS/FIXOS_AUTO_LOCKERLESS_FOLLOWUP.md once in docs/README.md while preserving the host-pressure report entry and updating S0 digest.",
+    "nonGoals": [
+      "Modifying application runtime or unrelated documentation"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add canonical index link in docs/README.md and keep wellmanifest/docs S0 evidence digest current in .governance/standard-adoption.json.",
+      "components": [
+        {
+          "name": "docs",
+          "paths": [
+            "docs/README.md",
+            ".governance/standard-adoption.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the index entry and matching S0 digest update together."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 .governance/standard_pack_check.py --root . --format json",
+          "PYTHONPATH=. python3 -m pytest -q tests/unit/test_standard_adoption_projection.py",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "docs/README.md links docs/ANALYSIS/FIXOS_AUTO_LOCKERLESS_FOLLOWUP.md once and preserves existing entries."
+      }
+    ]
+  }
+}

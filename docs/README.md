@@ -32,6 +32,7 @@ Ta dokumentacja dotyczy narzędzia do diagnostyki i naprawy systemu fixOS.
 ## Standardy i diagnostyka
 
 - [Obciążenie nvidia i odraczanie prac w tle](ANALYSIS/HOST_PRESSURE_MAINTENANCE.md) — pomiary PortalHub i wdrożenie FixOS.
+- [FixOS Auto i Lockerless po weryfikacji na hoście](ANALYSIS/FIXOS_AUTO_LOCKERLESS_FOLLOWUP.md) — weryfikacja ApiFit 0.4.1, UriBus i integracji Lockerless.
 - [Audyt wąskich gardeł autonomicznego scalania PR-ów i wykonywania issues (fleet-autonomy-bottlenecks-audit)](ANALYSIS/FLEET_AUTONOMY_BOTTLENECKS_AUDIT.md)
   — analiza przyczyn blokad PR-ów we flocie (`116` PR-ów, `9` w `semcod/*`) oraz zadań w Willmanie, `subactor-coding-agent`, Planfile (`semcod/planfile#403`) i `#206` (`subactor/coding-agent#322`).
 - [Rozstrzygnięcie kopii ratunkowej właściciela i odzyskanie miejsca (rescue-backup-disposition)](ANALYSIS/RESCUE_BACKUP_DISPOSITION.md)
