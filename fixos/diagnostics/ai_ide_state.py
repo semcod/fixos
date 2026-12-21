@@ -75,6 +75,8 @@ CACHE_NAMES_BY_ROOT = {
     ),
     "windsurf": ("Cache", "CachedData", "logs", "Code Cache", "GPUCache"),
     "vscode": ("Cache", "CachedData", "CachedExtensionVSIXs", "logs", "Code Cache", "GPUCache"),
+    "antigravity": ("cache", "log", "logs", "tmp"),
+    "claude": ("cache", "debug", "logs", "tmp"),
 }
 DATA_NAMES_BY_ROOT = {
     "codex": ("sessions", "packages", "attachments", "skills", "plugins", "memories", "vendor_imports", "generated_images"),
@@ -82,6 +84,8 @@ DATA_NAMES_BY_ROOT = {
     "cursor": ("User", "workspaceStorage", "History", "Backups", "blob_storage", "Local Storage", "Session Storage"),
     "windsurf": ("User", "workspaceStorage", "History", "memories", "extensions"),
     "vscode": ("User", "workspaceStorage", "History", "Backups", "blob_storage"),
+    "antigravity": ("conversations", "brain", "annotations", "implicit", "presence", "builtin", "mcp"),
+    "claude": ("projects", "todos", "plans", "plugins"),
 }
 
 
@@ -151,6 +155,10 @@ def _roots(
         ("Windsurf runtime", "windsurf", data_home / "codeium" / "windsurf"),
         ("VS Code", "vscode", config_home / "Code"),
         ("VSCodium", "vscode", config_home / "VSCodium"),
+        ("Antigravity CLI", "antigravity", home / ".gemini" / "antigravity-cli"),
+        ("Antigravity", "antigravity", home / ".gemini" / "antigravity"),
+        ("Antigravity IDE", "antigravity", home / ".gemini" / "antigravity-ide"),
+        ("Claude", "claude", home / ".claude"),
     ]
 
 

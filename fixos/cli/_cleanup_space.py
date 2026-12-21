@@ -30,6 +30,7 @@ from fixos.constants import (
     PROJECT_SCAN_MAX_DEPTH,
     PROJECT_SCAN_STALE_DAYS,
 )
+from fixos.diagnostics.ai_sessions import DEFAULT_AI_SESSIONS_RETENTION_DAYS
 
 _JOURNAL_DEFAULT_SIZE = "500M"
 _IMAGE_SUFFIXES = {".qcow2", ".img", ".iso", ".raw"}
@@ -2338,6 +2339,19 @@ CLEANUP_POLICIES: list[dict[str, Any]] = [
         "description": "Bezpieczne artefakty (venv/.venv, node_modules, target, cache) w projektach bez zmian > --days dni",
         "protected": "Aktywne procesy, projekty z nowszą aktywnością źródeł lub .worktrees, dowiązania, punkty montowania",
         "example": f"fixos cleanup --projects-old --days {PROJECT_SCAN_STALE_DAYS} --dry-run",
+    },
+    {
+        "id": "ai-sessions",
+        "flag": "--ai-sessions",
+        "name": "Stare sesje i konwersacje agentów AI (Codex, Antigravity, Claude)",
+        "direct": True,
+        "default_retention": f"{DEFAULT_AI_SESSIONS_RETENTION_DAYS} dni",
+        "default_days": float(DEFAULT_AI_SESSIONS_RETENTION_DAYS),
+        "risk_level": "review",
+        "default_safe": False,
+        "description": "Stare sesje Codex (YYYY/MM/DD), konwersacje Antigravity CLI (*.db/*.pb) i transkrypty Claude (*.jsonl)",
+        "protected": "Pliki otwarte przez procesy (/proc/*/fd), sesje nowsze niż --days, bazy metadanych i poświadczenia",
+        "example": f"fixos cleanup --ai-sessions --days {DEFAULT_AI_SESSIONS_RETENTION_DAYS} --dry-run",
     },
 ]
 

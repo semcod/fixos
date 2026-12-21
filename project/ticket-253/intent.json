@@ -1,0 +1,107 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-253",
+  "summary": "Add opt-in AI agent session retention cleanup (--ai-sessions)",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-253/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_ai_sessions.py",
+    "fixos/cli/_cleanup_space.py",
+    "fixos/cli/cleanup_cmd.py",
+    "fixos/core/service_cleanup_usecase.py",
+    "fixos/diagnostics/ai_ide_state.py",
+    "fixos/diagnostics/ai_sessions.py",
+    "tests/unit/test_ai_ide_state.py",
+    "tests/unit/test_ai_sessions.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "2af961d8026100f0812071ea1f817b5034d50723",
+    "targetBranch": "main",
+    "outcome": "Expose opt-in AI agent session/conversation retention cleanup (--ai-sessions) across Codex, Antigravity CLI, and Claude stores with /proc open-file guards and Antigravity/Claude AI IDE state inventory.",
+    "nonGoals": [
+      "Deleting AI session data automatically in fixos auto or --free-gb without explicit --ai-sessions selection.",
+      "Removing user metadata databases, auth credentials, Ollama models, or swap files."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 35,
+    "budgets": {
+      "maxImplementationFiles": 9,
+      "maxAffectedComponents": 3,
+      "maxPublicInterfaceChanges": 2,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add pure-stdlib fixos.diagnostics.ai_sessions retention scanner/cleaner + fixos.cli._cleanup_ai_sessions handler wired into service_cleanup_usecase, cleanup_cmd, and CLEANUP_POLICIES.",
+      "components": [
+        {
+          "name": "diagnostics",
+          "paths": [
+            "fixos/diagnostics/ai_ide_state.py",
+            "fixos/diagnostics/ai_sessions.py",
+            "tests/unit/test_ai_ide_state.py",
+            "tests/unit/test_ai_sessions.py"
+          ]
+        },
+        {
+          "name": "core",
+          "paths": [
+            "fixos/core/service_cleanup_usecase.py"
+          ]
+        },
+        {
+          "name": "cli",
+          "paths": [
+            "fixos/cli/_cleanup_ai_sessions.py",
+            "fixos/cli/_cleanup_space.py",
+            "fixos/cli/cleanup_cmd.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Add --ai-sessions option to fixos cleanup CLI (review risk, opt-in only)."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit on the ticket branch or remove the --ai-sessions wiring and new modules cleanly."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          ".venv/bin/python -m pytest -q tests/unit/test_ai_sessions.py tests/unit/test_ai_ide_state.py tests/unit/test_service_cleanup_usecase.py tests/unit/test_cleanup_retention.py tests/unit/test_cleanup_cmd.py tests/unit/test_state_retention.py",
+          ".venv/bin/ruff check fixos/diagnostics/ai_ide_state.py fixos/diagnostics/ai_sessions.py fixos/cli/_cleanup_ai_sessions.py fixos/cli/_cleanup_space.py fixos/cli/cleanup_cmd.py fixos/core/service_cleanup_usecase.py tests/unit/test_ai_ide_state.py tests/unit/test_ai_sessions.py"
+        ],
+        "evidence": "Unit tests and ruff lint pass cleanly."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Governance and Wellman checks pass cleanly."
+      }
+    ]
+  }
+}
