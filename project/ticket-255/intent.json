@@ -21,5 +21,56 @@
   "stacks": [],
   "dependsOn": [],
   "conflictsWith": [],
-  "integrationTicket": null
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "b3f280ba3f1e5045df243b42e1a3e15171fab29a",
+    "targetBranch": "main",
+    "outcome": "Update .governance/docs.json to wellmanifest/docs 68b1ded, remove duplicate packaging paths (VERSION, setup.py, pyproject.toml) from governance.ownedPaths in .governance/manifest.json, and update the manifest SHA-256 in .governance/standard-adoption.json.",
+    "nonGoals": [
+      "Executing create_adoption_lock.py --upgrade in this prerequisite commit.",
+      "Modifying application code or integration documents."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep packaging declarations exclusively under coordination.workstreams.integration and refresh the docs adoption pin and manifest digest.",
+      "components": [
+        {
+          "name": "governance",
+          "paths": [
+            ".governance/docs.json",
+            ".governance/manifest.json",
+            ".governance/standard-adoption.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert .governance/docs.json, .governance/manifest.json, and .governance/standard-adoption.json together."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Governance and Wellman checks pass and packaging ownership overlap is cleared."
+      }
+    ]
+  }
 }
