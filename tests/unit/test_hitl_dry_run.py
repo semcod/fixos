@@ -10,7 +10,6 @@ from fixos.agent import hitl as hitl_mod
 from fixos.agent import hitl_session as hitl_session_mod
 from fixos.agent import session_handlers as handlers
 from fixos.agent.session_core import RemediationAction
-from fixos.config import FixOsConfig
 
 
 def _sample_action(
@@ -223,7 +222,13 @@ def test_parse_user_input_dry_run_blocks_execution_for_execute_all_and_direct_ba
 
 
 def test_hitl_session_process_turn_propagates_dry_run():
-    cfg = FixOsConfig.load(provider="gemini")
+    cfg = SimpleNamespace(
+        model="test-model",
+        provider="gemini",
+        session_timeout=60,
+        enable_web_search=False,
+        serpapi_key=None,
+    )
     plan_payload = {
         "schema": "fixos.remediation-plan/v2",
         "mode": "PLAN",
@@ -251,7 +256,12 @@ def test_hitl_session_process_turn_propagates_dry_run():
     }
     llm_reply = f"Analiza gotowa.\n```fixos-remediation\n{json.dumps(plan_payload)}\n```"
 
-    with patch.object(hitl_session_mod, "setup_signal_timeout"):
+    fake_llm = SimpleNamespace(chat=lambda *a, **k: llm_reply, total_tokens=0)
+
+    with (
+        patch.object(hitl_session_mod, "setup_signal_timeout"),
+        patch.object(hitl_session_mod, "LLMClient", return_value=fake_llm),
+    ):
         session = hitl_session_mod.HITLSession(
             diagnostics={"disk": "ok"},
             config=cfg,
@@ -261,7 +271,6 @@ def test_hitl_session_process_turn_propagates_dry_run():
 
     try:
         with (
-            patch.object(session.llm, "chat", return_value=llm_reply),
             patch.object(hitl_session_mod.io, "get_user_input", return_value="1"),
             patch.object(hitl_session_mod.io, "print_thinking"),
             patch.object(hitl_session_mod.io, "clear_thinking"),
