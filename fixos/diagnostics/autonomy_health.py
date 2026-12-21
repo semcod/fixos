@@ -15,6 +15,8 @@ from typing import Any
 
 AUTONOMY_HEALTH_SCHEMA = "fixos.autonomy-health/v1"
 DEFAULT_SWEEP_STALE_MINUTES = 180.0
+DEFAULT_RESTART_LOOP_THRESHOLD = 10
+RESTART_LOOP_REPORT_LIMIT = 10
 AUTONOMY_UNIT_KEYWORDS: tuple[str, ...] = (
     "planfile",
     "autonom",
@@ -150,36 +152,87 @@ def _inspect_pr_sweep(state_home: Path, current_now: datetime) -> dict[str, Any]
     return result
 
 
-def _inspect_systemd_units(*, timeout: float = 2.0) -> dict[str, Any]:
-    """Query failed user systemd units related to host autonomy."""
-    if platform.system() != "Linux" or not shutil.which("systemctl"):
-        return {"available": False, "failed_units": [], "error": None}
+def _systemctl(
+    *args: str, timeout: float
+) -> tuple[str | None, str | None]:
+    """Run one bounded systemctl query; return (stdout, error)."""
     try:
         proc = subprocess.run(
-            [
-                "systemctl",
-                "--user",
-                "list-units",
-                "--state=failed",
-                "--plain",
-                "--no-legend",
-            ],
+            ["systemctl", *args],
             capture_output=True,
             text=True,
             timeout=timeout,
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return {"available": False, "failed_units": [], "error": "timeout"}
+        return None, "timeout"
     except OSError as exc:
-        return {"available": False, "failed_units": [], "error": str(exc)}
-
+        return None, str(exc)
     if proc.returncode != 0:
-        err = (proc.stderr or "").strip() or f"exit {proc.returncode}"
-        return {"available": False, "failed_units": [], "error": err}
+        return None, (proc.stderr or "").strip() or f"exit {proc.returncode}"
+    return proc.stdout, None
+
+
+def _parse_restart_loops(
+    text: str, *, scope: str, min_restarts: int
+) -> list[dict[str, Any]]:
+    """Units systemd keeps relaunching: each attempt costs CPU and log volume."""
+    loops: list[dict[str, Any]] = []
+    for block in text.split("\n\n"):
+        fields = dict(
+            line.split("=", 1) for line in block.splitlines() if "=" in line
+        )
+        unit_name = fields.get("Id")
+        if not unit_name:
+            continue
+        lowered = unit_name.lower()
+        if not any(keyword in lowered for keyword in AUTONOMY_UNIT_KEYWORDS):
+            continue
+        try:
+            restarts = int(fields.get("NRestarts", "0"))
+        except ValueError:
+            continue
+        active = fields.get("ActiveState", "")
+        substate = fields.get("SubState", "")
+        looping = substate == "auto-restart" or active == "activating"
+        if restarts < min_restarts or not looping:
+            continue
+        loops.append(
+            {
+                "unit": unit_name,
+                "scope": scope,
+                "restarts": restarts,
+                "state": f"{active}/{substate}",
+            }
+        )
+    return loops
+
+
+def _inspect_systemd_units(
+    *, timeout: float = 2.0, min_restarts: int = DEFAULT_RESTART_LOOP_THRESHOLD
+) -> dict[str, Any]:
+    """Query failed and restart-looping user/system units for host autonomy."""
+    if platform.system() != "Linux" or not shutil.which("systemctl"):
+        return {
+            "available": False,
+            "failed_units": [],
+            "restart_loops": [],
+            "error": None,
+        }
+    stdout, error = _systemctl(
+        "--user", "list-units", "--state=failed", "--plain", "--no-legend",
+        timeout=timeout,
+    )
+    if stdout is None:
+        return {
+            "available": False,
+            "failed_units": [],
+            "restart_loops": [],
+            "error": error,
+        }
 
     failed_units: list[str] = []
-    for raw_line in proc.stdout.splitlines():
+    for raw_line in stdout.splitlines():
         line = raw_line.strip()
         if not line:
             continue
@@ -187,7 +240,34 @@ def _inspect_systemd_units(*, timeout: float = 2.0) -> dict[str, Any]:
         lowered = unit_name.lower()
         if any(keyword in lowered for keyword in AUTONOMY_UNIT_KEYWORDS):
             failed_units.append(unit_name)
-    return {"available": True, "failed_units": failed_units, "error": None}
+
+    restart_loops: list[dict[str, Any]] = []
+    for scope, flag in (("user", "--user"), ("system", None)):
+        command = (
+            (flag, "show", "*.service", "--no-pager")
+            if flag
+            else ("show", "*.service", "--no-pager")
+        )
+        text, _scope_error = _systemctl(
+            *command,
+            "-p", "Id",
+            "-p", "NRestarts",
+            "-p", "ActiveState",
+            "-p", "SubState",
+            timeout=timeout,
+        )
+        if text is None:
+            continue
+        restart_loops.extend(
+            _parse_restart_loops(text, scope=scope, min_restarts=min_restarts)
+        )
+    restart_loops.sort(key=lambda item: -int(item["restarts"]))
+    return {
+        "available": True,
+        "failed_units": failed_units,
+        "restart_loops": restart_loops[:RESTART_LOOP_REPORT_LIMIT],
+        "error": None,
+    }
 
 
 def _read_load_per_cpu() -> tuple[float, int, float]:
@@ -294,6 +374,27 @@ def collect_autonomy_health(
             f"Sprawdź logi uszkodzonej jednostki: systemctl --user status {failed_units[0]}"
         )
 
+    restart_loops = systemd.get("restart_loops") or []
+    if restart_loops:
+        sample_loops = ", ".join(
+            f"{item['unit']} ({item['restarts']}x, {item['scope']})"
+            for item in restart_loops[:4]
+        )
+        alerts.append(
+            {
+                "resource": "autonomy_restart_loop",
+                "severity": "critical",
+                "message": (
+                    f"Pętle restartów jednostek autonomii ({len(restart_loops)}): "
+                    f"{sample_loops}."
+                ),
+            }
+        )
+        recommendations.append(
+            "Zdiagnozuj pętlę i zatrzymaj ją do naprawy: "
+            f"systemctl --user status {restart_loops[0]['unit']}"
+        )
+
     stale_prs = pr_sweep["stale_ready_over_24h"]
     if stale_prs:
         sample_prs = ", ".join(stale_prs[:3])
@@ -365,6 +466,9 @@ def collect_autonomy_health(
                 "target": "autonomy-pipeline",
                 "status": status,
                 "failed_units": failed_units,
+                "restart_loop_units": [
+                    item["unit"] for item in restart_loops[:5]
+                ],
                 "stale_ready_count": len(stale_prs),
                 "admission_blocked": host_budget["admission_blocked"],
             },
