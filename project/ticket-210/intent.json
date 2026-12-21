@@ -22,7 +22,7 @@
   "dependsOn": [],
   "conflictsWith": [],
   "delivery": {
-    "acceptedBaseSha": "4c6af4303c99b12679bbb8c02b25d2d801ffce24",
+    "acceptedBaseSha": "6ca8b556485c9206e6b6cf8ee03888da92046f8e",
     "targetBranch": "main",
     "outcome": "fixos quick --autonomy reports permanent systemd restart loops in both user and system scope with bounded, fail-open evidence collection",
     "nonGoals": [

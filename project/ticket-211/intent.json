@@ -1,0 +1,106 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-211",
+  "summary": "Anomalies: bound the full scan and report progress",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-211/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/anomalies_cmd.py",
+    "fixos/diagnostics/host_anomalies.py",
+    "tests/unit/test_host_anomalies.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "4c6af4303c99b12679bbb8c02b25d2d801ffce24",
+    "targetBranch": "main",
+    "outcome": "fixos anomalies finishes within a bounded budget, reports phase progress and marks partial scans instead of appearing hung",
+    "nonGoals": [
+      "No change to deletion or protected-path policy",
+      "No unit or host state change from the scan",
+      "No new runtime dependency",
+      "No change to the fast --processes-only path"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Run cheap detectors first, bound the expensive state/IDE measurements with a CLOCK_MONOTONIC deadline, expose scan.complete/skipped and print progress plus an explicit partial-scan warning.",
+      "components": [
+        {
+          "name": "anomaly-scan",
+          "paths": [
+            "fixos/diagnostics/host_anomalies.py",
+            "tests/unit/test_host_anomalies.py"
+          ]
+        },
+        {
+          "name": "anomaly-cli",
+          "paths": [
+            "fixos/cli/anomalies_cmd.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "scan_all/scan_stale_state optional budget/deadline arguments and scan metadata (additive)"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the unmerged ticket branch; all additions are additive"
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_host_anomalies.py"
+        ],
+        "evidence": "deadline test skips a root and reports it in skipped"
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q tests/unit/test_host_anomalies.py"
+        ],
+        "evidence": "cheap detector finding survives a budget-exhausted scan"
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "pytest -q tests/unit/test_host_anomalies.py"
+        ],
+        "evidence": "scan metadata carries budget, elapsed, complete and skipped"
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "pytest -q tests/unit/test_host_anomalies.py"
+        ],
+        "evidence": "existing stale-state and CLI tests still pass"
+      }
+    ]
+  }
+}
