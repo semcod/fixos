@@ -1,0 +1,72 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-254",
+  "summary": "docs: replace loopback evidence URIs in HOST_PRESSURE_MAINTENANCE",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-254/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/ANALYSIS/HOST_PRESSURE_MAINTENANCE.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "b3f280ba3f1e5045df243b42e1a3e15171fab29a",
+    "targetBranch": "main",
+    "outcome": "Replace non-compliant http://127.0.0.1 evidence URIs in docs/ANALYSIS/HOST_PRESSURE_MAINTENANCE.md with valid github:// and artifact:// schemes and bump document version to 3.",
+    "nonGoals": [
+      "Modifying runtime code, host configuration, or governance adoption locks in this integration ticket."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Update only the frontmatter evidence array, updated date, and document version of docs/ANALYSIS/HOST_PRESSURE_MAINTENANCE.md.",
+      "components": [
+        {
+          "name": "docs",
+          "paths": [
+            "docs/ANALYSIS/HOST_PRESSURE_MAINTENANCE.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert docs/ANALYSIS/HOST_PRESSURE_MAINTENANCE.md frontmatter to version 2."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Loopback evidence URIs replaced with valid schemes and document version incremented."
+      }
+    ]
+  }
+}
