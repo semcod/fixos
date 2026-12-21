@@ -296,3 +296,45 @@ def test_remove_paths_reports_partial_removal_with_remaining_bytes(
     assert 0 < receipt["partial"][0]["remaining_bytes"] < 100 * 1024
     assert receipt["freed_bytes"] == receipt["partial"][0]["freed_bytes"]
     assert Path(receipt["receipt_path"]).is_file()
+
+
+def test_stale_state_skips_roots_after_deadline(tmp_path):
+    state = tmp_path / ".local/state"
+    _write(state / "old/run/a.tar", when=OLD)
+    sizes = {state: 40, state / "old": 30, state / "old/run": 20}
+    skipped: list[str] = []
+
+    found = ha.scan_stale_state(
+        tmp_path,
+        run=_du_runner(sizes),
+        min_bytes=10,
+        min_age_days=14,
+        deadline=time.monotonic() - 1,
+        skipped=skipped,
+    )
+
+    assert found == []
+    assert skipped == [str(state)]
+
+
+def test_scan_all_reports_budget_metadata_and_keeps_cheap_findings(
+    tmp_path, monkeypatch
+):
+    finding = ha._finding("restart-loop", "high", "loop.service", "loop")
+    monkeypatch.setattr(ha, "scan_restart_loops", lambda **_: [finding])
+    monkeypatch.setattr(ha, "scan_container_logs", lambda **_: [])
+    monkeypatch.setattr(ha, "scan_processes", lambda **_: [])
+
+    def fake_stale(home, **kwargs):
+        kwargs["skipped"].append("/fake/root")
+        return []
+
+    monkeypatch.setattr(ha, "scan_stale_state", fake_stale)
+    monkeypatch.setattr(ha, "scan_ide_indexes", lambda *a, **k: [])
+
+    report = ha.scan_all(home=tmp_path, budget_seconds=1.0, run=lambda _command: "")
+
+    assert report["findings"] == [finding]
+    assert report["scan"]["budget_seconds"] == 1.0
+    assert report["scan"]["skipped"] == ["/fake/root"]
+    assert report["scan"]["complete"] is False
