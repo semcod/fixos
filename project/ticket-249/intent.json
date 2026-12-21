@@ -1,0 +1,103 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-249",
+  "summary": "fix(hitl): enforce dry-run across HITL session and command handlers",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-249/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/agent/hitl.py",
+    "fixos/agent/hitl_session.py",
+    "fixos/agent/session_handlers.py",
+    "tests/unit/test_hitl_dry_run.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "delivery": {
+    "acceptedBaseSha": "4b14d06937b1a4f7eab9db2012b32a1e396f9d90",
+    "targetBranch": "main",
+    "outcome": "Enforce dry_run across run_hitl_session, HITLSession, parse_user_input, command handlers and run_single_command so every HITL command path previews actions without prompting or calling run_command (Part of #302).",
+    "nonGoals": [
+      "CLI wiring in fixos/cli/fix_cmd.py (1-line dry_run=dry_run pass-through) is deferred to a follow-up ticket once already-merged foreign ticket-233 is retired.",
+      "No changes to AutonomousSession or anonymizer/timeout logic outside HITL dry-run propagation.",
+      "No new runtime dependency."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add additive dry_run: bool = False parameters across hitl.run_hitl_session, HITLSession, hitl_session.run_hitl_session, parse_user_input, command handlers, and run_single_command. Preserve safety guards before dry-run preview return, emit mode=DRY_RUN receipts, avoid marking findings completed in dry-run, and keep run_single_command direct reference when dry_run=False for existing test mock compatibility.",
+      "components": [
+        {
+          "name": "hitl-agent",
+          "paths": [
+            "fixos/agent/hitl.py",
+            "fixos/agent/hitl_session.py",
+            "fixos/agent/session_handlers.py",
+            "tests/unit/test_hitl_dry_run.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Add optional dry_run: bool = False parameter to HITL session wrappers and session handler entrypoints (backward compatible)."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the unmerged ticket branch; all parameters default to False."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          ".venv/bin/python -m pytest -q tests/unit/test_hitl_dry_run.py"
+        ],
+        "evidence": "run_hitl_session wrappers and HITLSession._process_turn propagate dry_run=True without calling run_command or interactive prompts."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          ".venv/bin/python -m pytest -q tests/unit/test_hitl_dry_run.py"
+        ],
+        "evidence": "Numbered fixes (tuple & RemediationAction), [a] execute-all, and !cmd custom commands all preview in dry_run=True without mutating fixes or emitting SUCCEEDED/APPLY receipts."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          ".venv/bin/python -m pytest -q tests/unit/test_core.py tests/unit/test_llm_auth_stop.py tests/e2e/test_anonymization_layers.py tests/e2e/test_hitl_multiturn_and_snapshot_recovery.py"
+        ],
+        "evidence": "Existing HITL unit and e2e tests continue to pass without regression when dry_run defaults to False."
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Governance and Wellman checks pass cleanly on ticket-249."
+      }
+    ]
+  },
+  "integrationTicket": null
+}
