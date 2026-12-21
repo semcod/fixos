@@ -29,7 +29,7 @@
   "conflictsWith": [],
   "integrationTicket": null,
   "delivery": {
-    "acceptedBaseSha": "2af961d8026100f0812071ea1f817b5034d50723",
+    "acceptedBaseSha": "dfc85153e4d11208ce0d109e3491bd4f0842a016",
     "targetBranch": "main",
     "outcome": "Expose opt-in AI agent session/conversation retention cleanup (--ai-sessions) across Codex, Antigravity CLI, and Claude stores with /proc open-file guards and Antigravity/Claude AI IDE state inventory.",
     "nonGoals": [
