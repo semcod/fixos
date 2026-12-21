@@ -23,7 +23,7 @@
   "conflictsWith": [],
   "integrationTicket": null,
   "delivery": {
-    "acceptedBaseSha": "b3f280ba3f1e5045df243b42e1a3e15171fab29a",
+    "acceptedBaseSha": "55cff4c0182883cd9e6919383fc2e600ef515e16",
     "targetBranch": "main",
     "outcome": "Update .governance/docs.json to wellmanifest/docs 68b1ded, remove duplicate packaging paths (VERSION, setup.py, pyproject.toml) from governance.ownedPaths in .governance/manifest.json, and update the manifest SHA-256 in .governance/standard-adoption.json.",
     "nonGoals": [
