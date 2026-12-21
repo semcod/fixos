@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
+import stat
 import time
 from pathlib import Path
 
@@ -338,3 +340,46 @@ def test_scan_all_reports_budget_metadata_and_keeps_cheap_findings(
     assert report["scan"]["budget_seconds"] == 1.0
     assert report["scan"]["skipped"] == ["/fake/root"]
     assert report["scan"]["complete"] is False
+
+
+def test_remove_tree_retry_preserves_non_exec_mode_on_regular_files_and_removes_ro_dirs(
+    tmp_path, monkeypatch
+):
+    keep_dir = tmp_path / "partial_tree"
+    data_file = _write(keep_dir / "data.bin", size=12)
+    data_file.chmod(stat.S_IRUSR)
+    keep_dir.chmod(stat.S_IRUSR | stat.S_IXUSR)
+
+    real_unlink = os.unlink
+
+    def fail_data_unlink(path, *args, **kwargs):
+        if Path(path).name == data_file.name:
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", fail_data_unlink)
+    err = ha._remove_tree(keep_dir)
+    monkeypatch.undo()
+
+    try:
+        assert err == errno.EACCES
+        assert data_file.exists()
+        mode = data_file.stat().st_mode
+        assert (mode & stat.S_IXUSR) == 0
+        assert (mode & stat.S_IWUSR) != 0
+        assert (keep_dir.stat().st_mode & stat.S_IRWXU) == stat.S_IRWXU
+    finally:
+        if keep_dir.exists():
+            keep_dir.chmod(stat.S_IRWXU)
+        if data_file.exists():
+            data_file.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    ro_dir = tmp_path / "readonly_dir"
+    nested_file = _write(ro_dir / "sub" / "item.txt", size=8)
+    nested_file.chmod(stat.S_IRUSR)
+    (ro_dir / "sub").chmod(stat.S_IRUSR | stat.S_IXUSR)
+    ro_dir.chmod(stat.S_IRUSR | stat.S_IXUSR)
+
+    err_ro = ha._remove_tree(ro_dir)
+    assert err_ro is None
+    assert not ro_dir.exists()

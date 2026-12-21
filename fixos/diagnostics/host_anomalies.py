@@ -558,8 +558,13 @@ def _remove_tree(path: Path) -> int | None:
             error = error[1]
         try:
             for entry in (os.path.dirname(target), target):
-                if os.lstat(entry).st_uid == os.getuid() and not os.path.islink(entry):
-                    os.chmod(entry, os.lstat(entry).st_mode | stat.S_IRWXU)
+                st = os.lstat(entry)
+                if st.st_uid != os.getuid() or stat.S_ISLNK(st.st_mode):
+                    continue
+                if stat.S_ISDIR(st.st_mode):
+                    os.chmod(entry, st.st_mode | stat.S_IRWXU)
+                elif stat.S_ISREG(st.st_mode):
+                    os.chmod(entry, st.st_mode | stat.S_IWUSR)
             function(target)
         except OSError as again:
             if not first_error:
