@@ -31,6 +31,9 @@ Ta dokumentacja dotyczy narzędzia do diagnostyki i naprawy systemu fixOS.
 
 ## Standardy i diagnostyka
 
+- [Atrybucja zajętości partycji głównej i plan czyszczenia po bezpiecznym sprzątaniu (root-storage-attribution)](ANALYSIS/ROOT_STORAGE_ATTRIBUTION.md)
+  — bezdestrukcyjna atrybucja zajętości `/` (`1,84 TiB`), oznaczenie pomiarów częściowych/zablokowanych, analiza rotacji `syslog`/`journald` oraz lista kandydatów do zatwierdzenia dla `#306`.
+
 - [Obciążenie nvidia i odraczanie prac w tle](ANALYSIS/HOST_PRESSURE_MAINTENANCE.md) — pomiary PortalHub i wdrożenie FixOS.
 - [FixOS Auto i Lockerless po weryfikacji na hoście](ANALYSIS/FIXOS_AUTO_LOCKERLESS_FOLLOWUP.md) — weryfikacja ApiFit 0.4.1, UriBus i integracji Lockerless.
 - [Audyt wąskich gardeł autonomicznego scalania PR-ów i wykonywania issues (fleet-autonomy-bottlenecks-audit)](ANALYSIS/FLEET_AUTONOMY_BOTTLENECKS_AUDIT.md)
