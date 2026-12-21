@@ -1,0 +1,85 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-251",
+  "summary": "docs(storage): attribute remaining root disk use and present approval candidates",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-251/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/ANALYSIS/ROOT_STORAGE_ATTRIBUTION.md",
+    "docs/README.md",
+    ".governance/standard-adoption.json"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "delivery": {
+    "acceptedBaseSha": "86b775518f0fddff59f6866608e0c0c1ab7c44c9",
+    "targetBranch": "main",
+    "outcome": "Publish compact v2 read-only root storage attribution report, index it in docs/README.md, and refresh the matching S0 digest for Part of #306.",
+    "nonGoals": [
+      "Executing any file deletion, cache purge, or logrotate/journald service change before owner approval.",
+      "Modifying runtime source code or unrelated documentation."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add compact v2 report docs/ANALYSIS/ROOT_STORAGE_ATTRIBUTION.md anchored in docs/README.md and keep .governance/standard-adoption.json S0 digest aligned.",
+      "components": [
+        {
+          "name": "docs",
+          "paths": [
+            "docs/ANALYSIS/ROOT_STORAGE_ATTRIBUTION.md",
+            "docs/README.md",
+            ".governance/standard-adoption.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the report file, docs/README.md index line, and S0 digest together."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 .governance/standard_pack_check.py --root . --format json",
+          ".venv/bin/python -m pytest -q tests/unit/test_standard_adoption_projection.py"
+        ],
+        "evidence": "Compact v2 report attributes root storage, partial/blocked scopes, syslog/journald rotation, and approval candidates cleanly with synchronized S0 digest."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Governance and Wellman checks pass cleanly."
+      }
+    ]
+  },
+  "integrationTicket": null
+}
