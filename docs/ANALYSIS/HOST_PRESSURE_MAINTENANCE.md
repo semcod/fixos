@@ -3,18 +3,19 @@
   "schema": "wellmanifest.docs/document/v2",
   "id": "host-pressure-maintenance",
   "kind": "analysis",
-  "version": 2,
+  "version": 3,
   "title": "Obciążenie nvidia i odraczanie prac w tle",
   "status": "implemented",
   "owner": "semcod/fixos",
   "scope": "repository",
-  "updated": "2026-12-12",
+  "updated": "2026-12-21",
   "source_revision": "8fd7fd7c26e6392ccf00d1c15f7fea2bc7594125",
   "priority": "P2",
   "evidence": [
-    "http://127.0.0.1:18880/api/state",
-    "http://127.0.0.1:18890/api/optimization",
-    "http://127.0.0.1:18799/v1/evaluation/circuit-breaker?target_urn=urn:fixos:maintenance:nvidia"
+    "github://semcod/fixos/commit/8fd7fd7c26e6392ccf00d1c15f7fea2bc7594125",
+    "artifact://portalhub/nvidia/2026-12-12/api-state",
+    "artifact://fixos/nvidia/2026-12-12/api-optimization",
+    "artifact://hostguard/nvidia/2026-12-12/circuit-breaker"
   ]
 }
 ---
