@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-252",
+  "summary": "fix(tests): mock LLMClient in HITL dry-run test for keyless CI",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P0",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-252/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/unit/test_hitl_dry_run.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "delivery": {
+    "acceptedBaseSha": "2af961d8026100f0812071ea1f817b5034d50723",
+    "targetBranch": "main",
+    "outcome": "Mock LLMClient and use a deterministic SimpleNamespace config in test_hitl_session_process_turn_propagates_dry_run so CI and OneDev pass with no API keys.",
+    "nonGoals": [
+      "Modifying production runtime behavior in fixos/providers or fixos/agent.",
+      "Adding any new runtime dependency."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Replace FixOsConfig.load and real LLMClient instantiation in test_hitl_session_process_turn_propagates_dry_run with SimpleNamespace config and patched hitl_session.LLMClient.",
+      "components": [
+        {
+          "name": "hitl-tests",
+          "paths": [
+            "tests/unit/test_hitl_dry_run.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit updating tests/unit/test_hitl_dry_run.py."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          ".venv/bin/python -m pytest -q tests/unit/test_hitl_dry_run.py"
+        ],
+        "evidence": "All 7 tests in tests/unit/test_hitl_dry_run.py pass with GEMINI_API_KEY and other provider keys unset."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Governance and Wellman checks pass cleanly."
+      }
+    ]
+  },
+  "integrationTicket": null
+}
