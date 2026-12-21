@@ -209,6 +209,7 @@ def _remediation_feedback(
     expected_steps: int,
     *,
     anonymization_context: AnonymizationContext | None = None,
+    dry_run: bool = False,
 ) -> str:
     canonical_input = json.dumps(
         {
@@ -245,7 +246,7 @@ def _remediation_feedback(
 
     receipt = {
         "schema": "fixos.remediation-result/v1",
-        "mode": "APPLY",
+        "mode": "DRY_RUN" if dry_run else "APPLY",
         "correlationId": action.finding_ref,
         "findingRef": action.finding_ref,
         "actionId": action.action_id,
@@ -274,6 +275,7 @@ def _execute_remediation_action(
     run_cmd_fn,
     *,
     anonymization_context: AnonymizationContext | None = None,
+    dry_run: bool = False,
 ) -> str:
     """Execute one selected strategy, stopping mutation steps on first refusal."""
     results: list[CmdResult] = []
@@ -286,13 +288,13 @@ def _execute_remediation_action(
         result = _tag_result(result, action, "remediation")
         results.append(result)
         executed.append(result)
-        if not result.ok:
+        if not result.ok and not dry_run:
             break
 
     mutation_complete = len(results) == len(action.commands) and all(
         result.ok for result in results
     )
-    if mutation_complete:
+    if mutation_complete or dry_run:
         for index, command in enumerate(action.verification, 1):
             resolved_cmd = _resolve_with_context(command, anonymization_context)
             result = run_cmd_fn(
@@ -302,7 +304,7 @@ def _execute_remediation_action(
             result = _tag_result(result, action, "verification")
             results.append(result)
             executed.append(result)
-            if not result.ok:
+            if not result.ok and not dry_run:
                 break
 
     expected_steps = len(action.commands) + len(action.verification)
@@ -315,6 +317,7 @@ def _execute_remediation_action(
                 results,
                 expected_steps,
                 anonymization_context=anonymization_context,
+                dry_run=dry_run,
             ),
         }
     )
@@ -328,6 +331,7 @@ def handle_execute_all(
     run_cmd_fn,
     *,
     anonymization_context: AnonymizationContext | None = None,
+    dry_run: bool = False,
 ) -> bool:
     """Handle [A] Execute all commands."""
     if not fixes:
@@ -353,10 +357,11 @@ def handle_execute_all(
                 executed,
                 run_cmd_fn,
                 anonymization_context=anonymization_context,
+                dry_run=dry_run,
             )
-            if outcome == "SUCCEEDED":
+            if outcome == "SUCCEEDED" and not dry_run:
                 completed_findings.add(action.finding_ref)
-            if outcome != "SUCCEEDED":
+            if outcome != "SUCCEEDED" and not dry_run:
                 break
         fixes[:] = [
             fix
@@ -378,18 +383,28 @@ def handle_execute_all(
             result.stdout + result.stderr,
             context=anonymization_context,
         )
-        status = "✅ sukces" if result.ok else f"❌ błąd (kod {result.returncode})"
+        if dry_run and result.skipped:
+            status = "🧪 dry-run (pominięto)"
+        elif result.ok:
+            status = "✅ sukces"
+        else:
+            status = f"❌ błąd (kod {result.returncode})"
         summary = f"- `{anon_cmd}`: {status}"
         if anon_out.strip():
             summary += f"\n  Output: {anon_out.strip()[:MAX_ANON_PREVIEW_LENGTH]}"
         summary_lines.append(summary)
 
     joined_summary = "\n".join(summary_lines)
+    header = (
+        "Dry-run preview of all commands (nothing executed):"
+        if dry_run
+        else "Executed all commands:"
+    )
     messages.append(
         {
             "role": "user",
             "content": (
-                f"Executed all commands:\n"
+                f"{header}\n"
                 f"{joined_summary}\n"
                 f"\nEvaluate results and suggest next steps."
             ),
@@ -406,6 +421,7 @@ def handle_fix_by_number(
     run_cmd_fn,
     *,
     anonymization_context: AnonymizationContext | None = None,
+    dry_run: bool = False,
 ) -> bool:
     """Handle [N] Execute specific fix by number."""
     idx = int(user_in) - 1
@@ -437,8 +453,9 @@ def handle_fix_by_number(
                 executed,
                 run_cmd_fn,
                 anonymization_context=anonymization_context,
+                dry_run=dry_run,
             )
-            if outcome == "SUCCEEDED":
+            if outcome == "SUCCEEDED" and not dry_run:
                 fixes[:] = [
                     fix
                     for fix in fixes
@@ -455,11 +472,12 @@ def handle_fix_by_number(
         anon_cmd, _ = anonymize(resolved_cmd, context=anonymization_context)
         anon_out, _ = anonymize(result.stdout, context=anonymization_context)
         anon_err, _ = anonymize(result.stderr, context=anonymization_context)
+        label = "Dry-run preview (not executed)" if dry_run else "Executed"
         messages.append(
             {
                 "role": "user",
                 "content": (
-                    f"Executed: `{anon_cmd}`\n"
+                    f"{label}: `{anon_cmd}`\n"
                     f"Success: {result.ok}\n"
                     f"Stdout:\n```\n{anon_out[:MAX_ANON_PREVIEW_LENGTH]}\n```\n"
                     f"Stderr:\n```\n{anon_err[:MAX_STDERR_PREVIEW_LENGTH]}\n```\n"
@@ -467,7 +485,7 @@ def handle_fix_by_number(
                 ),
             }
         )
-        if result.ok:
+        if result.ok and not dry_run:
             fixes.pop(idx)
     else:
         io.print_invalid_option(user_in, len(fixes))
@@ -481,6 +499,7 @@ def handle_direct_command(
     run_cmd_fn,
     *,
     anonymization_context: AnonymizationContext | None = None,
+    dry_run: bool = False,
 ) -> bool:
     """Handle [!cmd] Direct command execution."""
     raw_cmd = user_in[1:].strip()
@@ -492,11 +511,12 @@ def handle_direct_command(
         f"{result.stdout}\n{result.stderr}",
         context=anonymization_context,
     )
+    action_label = "User dry-run preview (not executed)" if dry_run else "User ran"
     messages.append(
         {
             "role": "user",
             "content": (
-                f"User ran: `{anon_cmd}`\n"
+                f"{action_label}: `{anon_cmd}`\n"
                 f"Result: {anon_out[:MAX_DIRECT_CMD_PREVIEW_LENGTH]}\n"
                 f"What next?"
             ),
@@ -548,6 +568,7 @@ def run_single_command(
     comment: str,
     *,
     anonymization_context: AnonymizationContext | None = None,
+    dry_run: bool = False,
 ) -> CmdResult:
     """Run a command with full transparency and safety checks."""
     if anonymization_context is not None and ALIAS_RE.search(cmd):
@@ -582,6 +603,21 @@ def run_single_command(
             stdout="",
             stderr=f"Zablokowano: {danger}",
             returncode=-99,
+        )
+
+    if dry_run:
+        io.print_cmd_preview(cmd, comment)
+        io.console.print(
+            "  [cyan][DRY-RUN] Symulacja — polecenie nie zostało wykonane.[/cyan]"
+        )
+        return CmdResult(
+            cmd=cmd,
+            comment=comment,
+            ok=False,
+            stdout=f"[DRY-RUN] {cmd}",
+            stderr="Dry-run: wykonanie pominięte.",
+            returncode=0,
+            skipped=True,
         )
 
     blocker = is_interactive_blocker(cmd)
@@ -638,6 +674,7 @@ def parse_user_input(
     serpapi_key: str | None,
     *,
     anonymization_context: AnonymizationContext | None = None,
+    dry_run: bool = False,
 ) -> tuple[bool, bool]:
     """
     Parse user input and execute appropriate handler.
@@ -649,6 +686,19 @@ def parse_user_input(
         return True, True
 
     lo = user_in.lower()
+
+    if dry_run:
+        def _dry_run_command(cmd: str, comment: str) -> CmdResult:
+            return run_single_command(
+                cmd,
+                comment,
+                anonymization_context=anonymization_context,
+                dry_run=True,
+            )
+
+        cmd_runner = _dry_run_command
+    else:
+        cmd_runner = run_single_command
 
     if lo in ("q", "quit", "exit", "koniec"):
         return handle_quit(), True
@@ -672,8 +722,9 @@ def parse_user_input(
                 fixes,
                 messages,
                 executed,
-                run_single_command,
+                cmd_runner,
                 anonymization_context=anonymization_context,
+                dry_run=dry_run,
             ),
             True,
         )
@@ -685,8 +736,9 @@ def parse_user_input(
                 fixes,
                 messages,
                 executed,
-                run_single_command,
+                cmd_runner,
                 anonymization_context=anonymization_context,
+                dry_run=dry_run,
             ),
             True,
         )
@@ -697,8 +749,9 @@ def parse_user_input(
                 user_in,
                 messages,
                 executed,
-                run_single_command,
+                cmd_runner,
                 anonymization_context=anonymization_context,
+                dry_run=dry_run,
             ),
             True,
         )

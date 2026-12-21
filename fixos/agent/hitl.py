@@ -21,7 +21,12 @@ __all__ = [
 ]
 
 
-def run_hitl_session(diagnostics: dict, config, show_data: bool = True) -> None:
+def run_hitl_session(
+    diagnostics: dict,
+    config,
+    show_data: bool = True,
+    dry_run: bool = False,
+) -> None:
     """
     Run interactive HITL session with full transparency.
 
@@ -32,5 +37,6 @@ def run_hitl_session(diagnostics: dict, config, show_data: bool = True) -> None:
         diagnostics=diagnostics,
         config=config,
         show_data=show_data,
+        dry_run=dry_run,
     )
     session.run()

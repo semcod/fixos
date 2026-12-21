@@ -94,10 +94,12 @@ class HITLSession:
         config: FixOsConfig,
         show_data: bool = True,
         anonymization_context: AnonymizationContext | None = None,
+        dry_run: bool = False,
     ):
         self.diagnostics = diagnostics
         self.config = config
         self.show_data = show_data
+        self.dry_run = bool(dry_run)
         self.anonymization_context = (
             anonymization_context
             if anonymization_context is not None
@@ -392,6 +394,7 @@ class HITLSession:
             self.executed,
             self.config.serpapi_key,
             anonymization_context=ctx,
+            dry_run=bool(getattr(self, "dry_run", False)),
         )
 
         if isinstance(selected, DiagnosticChoice):
@@ -440,12 +443,14 @@ def run_hitl_session(
     diagnostics: dict[str, Any],
     config: FixOsConfig,
     show_data: bool = True,
+    dry_run: bool = False,
 ) -> None:
     """Run interactive HITL session (backward compatible wrapper)."""
     session = HITLSession(
         diagnostics=diagnostics,
         config=config,
         show_data=show_data,
+        dry_run=dry_run,
     )
     session.run()
 
