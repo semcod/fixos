@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -55,8 +56,22 @@ _ORDER = {"high": 0, "medium": 1, "review": 2, "safe": 3, "low": 4, "protected":
     help="Usuń wszystkie pozycje 'safe' (indeksy IDE, gdy IDE nie działa).",
 )
 @click.option("--dry-run", is_flag=True, help="Pokaż, co zostałoby usunięte.")
+@click.option(
+    "--budget-seconds",
+    type=click.FloatRange(min=1.0),
+    default=180.0,
+    show_default=True,
+    help="Budżet czasu na pełny skan; po nim raport jest częściowy.",
+)
 def anomalies(
-    json_output, processes_only, min_size_gb, min_age_days, remove, remove_safe, dry_run
+    json_output,
+    processes_only,
+    min_size_gb,
+    min_age_days,
+    remove,
+    remove_safe,
+    dry_run,
+    budget_seconds,
 ):
     """Wykrywa anomalie hosta, których nie widzi zwykłe czyszczenie cache.
 
@@ -85,7 +100,26 @@ def anomalies(
             "reclaimable_bytes": 0,
         }
     else:
-        report = scan_all(min_bytes=int(min_size_gb * GIB), min_age_days=min_age_days)
+
+        def _progress(phase: str) -> None:
+            if sys.stderr.isatty() and not json_output:
+                click.echo(f"  skan: {phase}...", err=True)
+
+        report = scan_all(
+            min_bytes=int(min_size_gb * GIB),
+            min_age_days=min_age_days,
+            budget_seconds=budget_seconds,
+            progress=_progress,
+        )
+    scan = report.get("scan") or {}
+    if scan.get("complete") is False:
+        skipped = scan.get("skipped") or []
+        click.echo(
+            "Uwaga: skan niepełny (budżet "
+            f"{scan.get('budget_seconds', budget_seconds):.0f} s); pominięto: "
+            + (", ".join(skipped) if skipped else "dalsze pomiary"),
+            err=True,
+        )
     findings = report["findings"]
     targets = [path.expanduser() for path in remove]
     if remove_safe:

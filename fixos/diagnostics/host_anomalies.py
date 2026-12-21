@@ -32,23 +32,29 @@ GIB = 1024**3
 MIB = 1024**2
 
 Runner = Callable[[Sequence[str]], str]
-DU_TIMEOUT_SECONDS = 1800
+DU_TIMEOUT_SECONDS = 180
+SCAN_BUDGET_SECONDS = 180.0
+DEADLINE_CHECK_EVERY = 512
 ROTATION_HINT = (
     'dodaj do daemon.json: "log-driver": "json-file", '
     '"log-opts": {"max-size": "50m", "max-file": "3"}'
 )
 
 
-def _run(command: Sequence[str]) -> str:
+def _run(command: Sequence[str], timeout: float | None = None) -> str:
     """Bounded command; an unavailable tool is an empty observation.
 
-    ``du`` over a multi-hundred-gigabyte state store takes minutes on a busy
-    host, so it gets a longer bound than the quick status queries.
+    ``du`` over a multi-hundred-gigabyte state store is the expensive step;
+    the per-root bound plus the caller's deadline keeps ``anomalies`` finite.
     """
-    timeout = DU_TIMEOUT_SECONDS if command and command[0] == "du" else 60
+    bound = (
+        timeout
+        if timeout is not None
+        else (DU_TIMEOUT_SECONDS if command and command[0] == "du" else 60)
+    )
     try:
         done = subprocess.run(
-            list(command), capture_output=True, text=True, check=False, timeout=timeout
+            list(command), capture_output=True, text=True, check=False, timeout=bound
         )
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -177,11 +183,25 @@ def scan_container_logs(
 # --- 3. large stale directories in tool state stores ------------------------
 
 
-def _is_stale(path: Path, cutoff: float) -> bool:
-    """True when nothing below *path* changed after *cutoff*; stops at first hit."""
+def _is_stale(
+    path: Path, cutoff: float, *, deadline: float | None = None
+) -> bool | None:
+    """True when nothing below *path* changed after *cutoff*; stops at first hit.
+
+    Returns ``None`` when the scan deadline is reached before the tree can be
+    classified; callers must not treat unknown evidence as a stale directory.
+    """
+    checks = 0
     try:
         for parent, _dirs, files in os.walk(path, followlinks=False):
             for name in files:
+                checks += 1
+                if (
+                    deadline is not None
+                    and checks % DEADLINE_CHECK_EVERY == 0
+                    and time.monotonic() > deadline
+                ):
+                    return None
                 if os.lstat(os.path.join(parent, name)).st_mtime > cutoff:
                     return False
     except OSError:
@@ -189,9 +209,13 @@ def _is_stale(path: Path, cutoff: float) -> bool:
     return True
 
 
-def _du(root: Path, depth: int, run: Runner) -> dict[Path, int]:
+def _du(root: Path, depth: int, run: Runner, timeout: float | None = None) -> dict[Path, int]:
+    command = ["du", "-x", "-B1", f"--max-depth={depth}", str(root)]
+    if timeout is not None and run is _run:
+        output = _run(command, timeout=max(1.0, timeout))
+    else:
+        output = run(command)
     sizes = {}
-    output = run(["du", "-x", "-B1", f"--max-depth={depth}", str(root)])
     for line in output.splitlines():
         size, _, name = line.partition("\t")
         if size.isdigit() and name:
@@ -210,8 +234,14 @@ def _visit_state(
     min_age_days: int,
     max_depth: int,
     findings: list[dict],
+    deadline: float | None = None,
+    state: dict | None = None,
 ) -> None:
     """Report the top-most wholly stale directory; descend only into live ones."""
+    if deadline is not None and time.monotonic() > deadline:
+        if state is not None:
+            state["deadline_hit"] = True
+        return
     try:
         children = [c for c in directory.iterdir() if c.is_dir() and not c.is_symlink()]
     except OSError:
@@ -222,7 +252,12 @@ def _visit_state(
             continue
         if is_protected_path(child, home=home):
             continue
-        if _is_stale(child, cutoff):
+        stale = _is_stale(child, cutoff, deadline=deadline)
+        if stale is None:
+            if state is not None:
+                state["deadline_hit"] = True
+            return
+        if stale:
             findings.append(
                 _finding(
                     "stale-state",
@@ -244,6 +279,8 @@ def _visit_state(
                 min_age_days=min_age_days,
                 max_depth=max_depth,
                 findings=findings,
+                deadline=deadline,
+                state=state,
             )
 
 
@@ -255,12 +292,15 @@ def scan_stale_state(
     min_age_days: int = 14,
     max_depth: int = 4,
     now: float | None = None,
+    deadline: float | None = None,
+    skipped: list[str] | None = None,
 ) -> list[dict]:
     """Largest untouched directories below ``~/.local/state`` and ``~/.local/share``.
 
     Reports the top-most directory that is wholly older than the threshold, so
     one abandoned run or backup is one candidate. Always a review decision:
-    state stores hold evidence as well as waste.
+    state stores hold evidence as well as waste. Roots that cannot be measured
+    before *deadline* (CLOCK_MONOTONIC) are named in *skipped*, never guessed.
     """
     cutoff = (now or time.time()) - min_age_days * 86400
     findings = []
@@ -268,17 +308,29 @@ def scan_stale_state(
         root = home / relative
         if root.is_symlink() or not root.is_dir():
             continue
+        if deadline is not None and time.monotonic() > deadline:
+            if skipped is not None:
+                skipped.append(str(root))
+            continue
+        state: dict[str, bool] = {"deadline_hit": False}
+        remaining = None
+        if deadline is not None:
+            remaining = max(1.0, deadline - time.monotonic())
         _visit_state(
             root,
             1,
-            sizes=_du(root, max_depth, run),
+            sizes=_du(root, max_depth, run, timeout=remaining),
             home=home,
             cutoff=cutoff,
             min_bytes=min_bytes,
             min_age_days=min_age_days,
             max_depth=max_depth,
             findings=findings,
+            deadline=deadline,
+            state=state,
         )
+        if state["deadline_hit"] and skipped is not None:
+            skipped.append(str(root))
     return sorted(findings, key=lambda f: -f["evidence"]["size_bytes"])
 
 
@@ -306,6 +358,7 @@ def scan_ide_indexes(
     run: Runner = _run,
     proc: Path = Path("/proc"),
     min_bytes: int = GIB,
+    deadline: float | None = None,
 ) -> list[dict]:
     """JetBrains ``index`` directories are rebuilt on start; protect a running IDE."""
     root = home / ".cache" / "JetBrains"
@@ -314,10 +367,15 @@ def scan_ide_indexes(
     running = _running_commands(proc)
     findings = []
     for product in sorted(p for p in root.iterdir() if p.is_dir()):
+        if deadline is not None and time.monotonic() > deadline:
+            break
         index = product / "index"
         if index.is_symlink() or not index.is_dir():
             continue
-        size = _du(index, 0, run).get(index, 0)
+        remaining = None
+        if deadline is not None:
+            remaining = max(1.0, deadline - time.monotonic())
+        size = _du(index, 0, run, timeout=remaining).get(index, 0)
         if size < min_bytes:
             continue
         in_use = any(product.name in command for command in running)
@@ -429,17 +487,46 @@ def scan_all(
     run: Runner = _run,
     min_bytes: int = GIB,
     min_age_days: int = 14,
+    budget_seconds: float = SCAN_BUDGET_SECONDS,
+    progress: Callable[[str], None] | None = None,
 ) -> dict:
+    """Run cheap detectors first, then spend the remaining budget on disk state.
+
+    A busy host must still produce the restart-loop, container-log and process
+    findings. The expensive directory measurements are bounded by
+    *budget_seconds*; anything not measured is named in ``scan.skipped`` and
+    ``scan.complete`` is false instead of pretending the host is clean.
+    """
+    started = time.monotonic()
+    deadline = started + max(1.0, budget_seconds)
+    skipped: list[str] = []
     home = home or Path.home()
-    findings = (
-        scan_restart_loops(run=run)
-        + scan_container_logs()
-        + scan_stale_state(
-            home, run=run, min_bytes=min_bytes, min_age_days=min_age_days
-        )
-        + scan_ide_indexes(home, run=run, min_bytes=min_bytes)
-        + scan_processes()
+
+    def notify(phase: str) -> None:
+        if progress is not None:
+            progress(phase)
+
+    notify("services")
+    findings = scan_restart_loops(run=run)
+    notify("containers")
+    findings += scan_container_logs()
+    notify("processes")
+    findings += scan_processes()
+    notify("state")
+    findings += scan_stale_state(
+        home,
+        run=run,
+        min_bytes=min_bytes,
+        min_age_days=min_age_days,
+        deadline=deadline,
+        skipped=skipped,
     )
+    notify("ide")
+    findings += scan_ide_indexes(
+        home, run=run, min_bytes=min_bytes, deadline=deadline
+    )
+
+    elapsed = time.monotonic() - started
     return {
         "schema": SCHEMA,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -447,6 +534,12 @@ def scan_all(
         "reclaimable_bytes": sum(
             f["evidence"].get("size_bytes", 0) for f in findings if f["removable"]
         ),
+        "scan": {
+            "budget_seconds": budget_seconds,
+            "elapsed_seconds": round(elapsed, 3),
+            "complete": not skipped and elapsed <= max(1.0, budget_seconds),
+            "skipped": skipped,
+        },
     }
 
 
