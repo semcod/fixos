@@ -9,13 +9,13 @@ import getpass
 import socket
 
 import fixos.utils.anonymizer as anonymizer_module
-
 from fixos.utils.anonymizer import (
     AnonymizationContext,
     AnonymizationReport,
     ResolutionError,
     anonymize,
     deanonymize,
+    display_anonymized_preview,
 )
 
 
@@ -388,3 +388,124 @@ class TestContextPreservingAliases:
         assert "10.2.3.4" not in report_text
         assert report.payload_sha256
         assert payload
+
+
+class TestPersistentStorageIdentifiers:
+    """Maskowanie identyfikatorów LVM by-id oraz krótkich ID FAT by-uuid."""
+
+    _SYNTH_LVM_1 = (
+        "SynLvmVg01AbCdEf23456789GhIjKl0123MnOpQr4567StUvWx8901YzAbCd2345"
+    )
+    _SYNTH_LVM_2 = (
+        "SynLvmVg02ZyXwVu98765432TsRqPo5432NmLkJi1098HgFeDc7654BaZyXw9876"
+    )
+    _SYNTH_PV_1 = "SynPv1-AbCd-2EfG-3HiJ-4KlM-5NoP-QrStUv"
+    _SYNTH_CANONICAL = "123e4567-e89b-12d3-a456-426614174000"
+    _SYNTH_FAT_1 = "1A2B-3C4D"
+    _SYNTH_FAT_2 = "5E6F-7A8B"
+
+    def _sample_fstab(self) -> str:
+        return "\n".join([
+            f"/dev/disk/by-id/dm-uuid-LVM-{self._SYNTH_LVM_1} / ext4 defaults 0 1",
+            f"/dev/disk/by-id/dm-uuid-LVM-{self._SYNTH_LVM_1}-part1 /data xfs noatime 0 2",
+            f"/dev/disk/by-id/dm-uuid-part2-LVM-{self._SYNTH_LVM_2} /var ext4 defaults 0 2",
+            f"/dev/disk/by-id/lvm-pv-uuid-{self._SYNTH_PV_1} none swap sw 0 0",
+            f"/dev/disk/by-uuid/{self._SYNTH_CANONICAL} /boot ext4 defaults 0 1",
+            f"/dev/disk/by-uuid/{self._SYNTH_FAT_1} /boot/efi vfat umask=0077 0 1",
+            f"UUID={self._SYNTH_FAT_1} /mnt/efi vfat defaults 0 2",
+            f'UUID="{self._SYNTH_FAT_2}" /mnt/usb vfat ro 0 0',
+        ])
+
+    def test_fstab_masks_lvm_by_id_short_fat_and_canonical_uuids(self):
+        context = AnonymizationContext("fstab")
+        payload = self._sample_fstab()
+
+        anon, report = anonymize(payload, context=context)
+
+        for secret in (
+            self._SYNTH_LVM_1,
+            self._SYNTH_LVM_2,
+            self._SYNTH_PV_1,
+            self._SYNTH_CANONICAL,
+            self._SYNTH_FAT_1,
+            self._SYNTH_FAT_2,
+        ):
+            assert secret not in anon
+
+        assert "/dev/disk/by-id/dm-uuid-LVM-[UUID-1] / ext4 defaults 0 1" in anon
+        assert "/dev/disk/by-id/dm-uuid-LVM-[UUID-1]-part1 /data xfs noatime 0 2" in anon
+        assert "/dev/disk/by-id/dm-uuid-part2-LVM-[UUID-2] /var ext4 defaults 0 2" in anon
+        assert "/dev/disk/by-id/lvm-pv-uuid-[UUID-3] none swap sw 0 0" in anon
+        assert "/dev/disk/by-uuid/[UUID-4] /boot/efi vfat umask=0077 0 1" in anon
+        assert "UUID=[UUID-4] /mnt/efi vfat defaults 0 2" in anon
+        assert 'UUID="[UUID-5]" /mnt/usb vfat ro 0 0' in anon
+        assert "/dev/disk/by-uuid/[UUID-6] /boot ext4 defaults 0 1" in anon
+        assert report.replacements.get("UUID (serial/hardware)", 0) == 8
+
+    def test_preview_masks_persistent_storage_ids_and_keeps_mounts(self, capsys):
+        context = AnonymizationContext("fstab-preview")
+        payload = self._sample_fstab()
+
+        anon, report = anonymize(payload, context=context)
+        display_anonymized_preview(anon, report)
+        preview = capsys.readouterr().out
+
+        for secret in (
+            self._SYNTH_LVM_1,
+            self._SYNTH_LVM_2,
+            self._SYNTH_PV_1,
+            self._SYNTH_CANONICAL,
+            self._SYNTH_FAT_1,
+            self._SYNTH_FAT_2,
+        ):
+            assert secret not in preview
+
+        assert "dm-uuid-LVM-[UUID-1]" in preview
+        assert "by-uuid/[UUID-4]" in preview
+        assert "/boot/efi" in preview
+        assert "vfat" in preview
+
+    def test_serialized_dict_tabs_mask_storage_ids_cleanly(self):
+        context = AnonymizationContext("dict-tabs")
+        diagnostic = str({
+            "fstab": (
+                f"/dev/disk/by-id/dm-uuid-LVM-{self._SYNTH_LVM_1}\t/\text4\n"
+                f"/dev/disk/by-uuid/{self._SYNTH_FAT_1}\t/boot/efi\tvfat"
+            )
+        })
+
+        anon, _ = anonymize(diagnostic, context=context)
+
+        assert self._SYNTH_LVM_1 not in anon
+        assert self._SYNTH_FAT_1 not in anon
+        assert "/dev/disk/by-id/dm-uuid-LVM-[UUID-1]\\t/\\text4" in anon
+        assert "/dev/disk/by-uuid/[UUID-2]\\t/boot/efi\\tvfat" in anon
+
+    def test_ordinary_short_hex_ranges_and_lvm_words_are_not_masked(self):
+        payload = "year 2026-1222 range 1234-5678 code abcd-ef01 LVM volume group ok"
+        anon, report = anonymize(payload)
+
+        assert anon == payload
+        assert report.replacements.get("UUID (serial/hardware)", 0) == 0
+
+    def test_storage_aliases_are_idempotent_and_contextually_reversible(self):
+        context = AnonymizationContext("storage-roundtrip")
+        payload = self._sample_fstab()
+
+        anon, _ = anonymize(payload, context=context)
+        reanon, _ = anonymize(anon, context=context)
+        assert reanon == anon
+
+        restored = deanonymize(
+            anon,
+            context=context,
+            allowed_aliases={
+                "[UUID-1]",
+                "[UUID-2]",
+                "[UUID-3]",
+                "[UUID-4]",
+                "[UUID-5]",
+                "[UUID-6]",
+            },
+        )
+        assert restored == payload

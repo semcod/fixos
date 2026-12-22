@@ -16,7 +16,6 @@ from typing import Iterable
 
 from .terminal import _C
 
-
 MAPPING_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 ALIAS_RE = re.compile(
     r"\[(?:HOME|HOSTNAME|USER(?:-[0-9]+)?|UUID-[0-9]+|"
@@ -34,6 +33,16 @@ IPV4_RE = re.compile(
 UUID_RE = re.compile(
     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
+)
+LVM_BY_ID_RE = re.compile(
+    r"(?P<prefix>(?:/|\b)by-id/(?:dm-uuid-(?:part[0-9]+-)?LVM-|lvm-pv-uuid-))"
+    r"(?P<value>[A-Za-z0-9](?:[A-Za-z0-9_-]*?[A-Za-z0-9])?)"
+    r"(?P<suffix>-part[0-9]+)?(?=$|[\s\"'\\,;:)\]])"
+)
+SHORT_FAT_UUID_RE = re.compile(
+    r"(?P<prefix>(?:(?:/|\b)by-uuid/|\bUUID=[\"']?))"
+    r"(?P<value>[0-9a-fA-F]{4}-[0-9a-fA-F]{4})"
+    r"(?=$|[\s\"'\\,;:)\]])"
 )
 MAC_RE = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 SERIAL_RE = re.compile(
@@ -223,6 +232,26 @@ def _replace_user_words(
     return data
 
 
+def _replace_storage_identifiers(
+    data: str,
+    context: AnonymizationContext,
+    report: AnonymizationReport,
+) -> str:
+    def replace_lvm(match: re.Match[str]) -> str:
+        report.add("UUID (serial/hardware)")
+        alias = context.numbered_alias("UUID", match.group("value"))
+        suffix = match.group("suffix") or ""
+        return f"{match.group('prefix')}{alias}{suffix}"
+
+    def replace_short_fat(match: re.Match[str]) -> str:
+        report.add("UUID (serial/hardware)")
+        alias = context.numbered_alias("UUID", match.group("value"))
+        return f"{match.group('prefix')}{alias}"
+
+    data = LVM_BY_ID_RE.sub(replace_lvm, data)
+    return SHORT_FAT_UUID_RE.sub(replace_short_fat, data)
+
+
 def _replace_uuid(
     data: str,
     context: AnonymizationContext,
@@ -312,6 +341,7 @@ def anonymize(
 
     data_str = _replace_home_paths(data_str, context, report)
     data_str = _replace_user_words(data_str, context, report)
+    data_str = _replace_storage_identifiers(data_str, context, report)
     data_str = _replace_uuid(data_str, context, report)
     data_str = _replace_ipv4(data_str, context, report)
 

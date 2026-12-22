@@ -1,0 +1,82 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-256",
+  "summary": "Mask persistent LVM by-id and short FAT by-uuid storage identifiers",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-256/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/utils/anonymizer.py",
+    "tests/unit/test_anonymizer.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "15ac424a055eeaa644a775d35b600807e868d1bc",
+    "targetBranch": "main",
+    "outcome": "Mask persistent LVM by-id and short FAT by-uuid storage identifiers consistently in diagnostic payloads and anonymization previews while preserving filesystem types, mount points, canonical UUID aliases, and ordinary text.",
+    "nonGoals": [
+      "Altering canonical UUID masking or existing alias resolution semantics.",
+      "Modifying unrelated diagnostic collectors or cleanup flows."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Extend fixos/utils/anonymizer.py with contextual LVM by-id and short FAT by-uuid regex patterns bound to stable [UUID-N] aliases before canonical UUID masking, keeping existing ALIAS_RE, reversibility, and preview rendering intact.",
+      "components": [
+        {
+          "name": "anonymizer",
+          "paths": [
+            "fixos/utils/anonymizer.py",
+            "tests/unit/test_anonymizer.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit on the ticket branch to restore prior UUID-only anonymizer matching."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          ".venv/bin/python -m pytest -q tests/unit/test_anonymizer.py tests/e2e/test_anonymization_layers.py",
+          ".venv/bin/python -m ruff check --no-cache fixos/utils/anonymizer.py tests/unit/test_anonymizer.py"
+        ],
+        "evidence": "Unit and E2E anonymizer tests and ruff check pass cleanly."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Governance check passes cleanly."
+      }
+    ]
+  }
+}
