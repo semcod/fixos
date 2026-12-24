@@ -1555,6 +1555,8 @@ _EPHEMERAL_TMP_TEST_PREFIXES = (
     "pip-build-env-",
 )
 DEFAULT_TMP_EPHEMERAL_TEST_HOURS = 2.0
+# pytest itself keeps the last three runs by default.
+PYTEST_KEEP_NEWEST_RUNS = 3
 
 
 def _active_proc_paths_under(
@@ -1641,6 +1643,68 @@ def _newest_mtime_bounded(
     return newest
 
 
+def _pytest_run_locked(run: Path) -> bool:
+    """Tell whether the process that wrote pytest's ``.lock`` may still be running."""
+    lock = run / ".lock"
+    if os.name != "posix":  # Signal 0 is a harmless probe only on POSIX.
+        return lock.exists()
+    try:
+        os.kill(int(lock.read_text(encoding="utf-8").strip()), 0)
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    except (OSError, OverflowError, ValueError):
+        return True
+    return True
+
+
+def _pytest_runs(base: Path) -> list[Path]:
+    """Return real ``pytest-N`` directories in `base`, newest number first."""
+    try:
+        runs = [
+            entry
+            for entry in base.iterdir()
+            if re.fullmatch(r"pytest-\d+", entry.name)
+            and entry.is_dir()
+            and not entry.is_symlink()
+        ]
+    except OSError:
+        return []
+    return sorted(runs, key=lambda run: int(run.name[7:]), reverse=True)
+
+
+def _scan_pytest_runs(
+    base: Path, now: float, cutoff_seconds: float, active_paths: set[str]
+) -> list[dict]:
+    """Find finished runs in a pytest directory that is itself still in use.
+
+    The newest runs, runs of live processes and runs with fresh files are kept.
+    """
+    candidates = []
+    for run in _pytest_runs(base)[PYTEST_KEEP_NEWEST_RUNS:]:
+        if _is_path_in_use(run, active_paths) or _pytest_run_locked(run):
+            continue
+        try:
+            newest = _newest_mtime_bounded(
+                run, run.lstat().st_mtime, max_entries=200_000, max_depth=200
+            )
+        except OSError:
+            continue
+        age_seconds = now - newest
+        if age_seconds < cutoff_seconds:
+            continue
+        name = f"{base.name}/{run.name}"
+        age_days = age_seconds / 86400
+        candidates.append({
+            "description": f"{name} (wiek: {age_days:.1f} dni)",
+            "path": run,
+            "name": name,
+            "size_bytes": 0,
+            "note": f"{age_days:.1f} dni",
+            "age_days": age_days,
+        })
+    return candidates
+
+
 def _scan_tmp(
     days: float = DEFAULT_TMP_UNUSED_DAYS,
     tmp_dir: Path | str | None = None,
@@ -1652,6 +1716,8 @@ def _scan_tmp(
     ephemeral test/qualification directories use a shorter 2-hour cutoff when
     `days` is larger so autonomous cleanup reclaims finished test scratch promptly,
     while preserving any directory with fresh nested activity or live process handles.
+    A ``pytest-of-*`` directory that is still in use is not skipped as a whole: its
+    finished runs are returned one by one (see `_scan_pytest_runs`).
     """
     import stat as stat_module
     import time
@@ -1682,7 +1748,22 @@ def _scan_tmp(
                         continue
                     is_dir = stat_module.S_ISDIR(stat_val.st_mode)
                     is_link = stat_module.S_ISLNK(stat_val.st_mode)
-                    if is_dir and not is_link and _is_path_in_use(item, active_proc_paths):
+                    is_own_pytest_base = (
+                        is_dir
+                        and not is_link
+                        and name.startswith("pytest-of-")
+                        and (current_uid is None or stat_val.st_uid == current_uid)
+                    )
+                    in_use = is_dir and not is_link and _is_path_in_use(item, active_proc_paths)
+                    if is_own_pytest_base and not in_use:
+                        in_use = any(_pytest_run_locked(run) for run in _pytest_runs(item))
+                    if in_use:
+                        if is_own_pytest_base:
+                            runs = _scan_pytest_runs(
+                                item, now, ephemeral_cutoff_seconds, active_proc_paths
+                            )
+                            candidates.extend(runs)
+                            directories.extend(runs)
                         continue
                     is_ephemeral_test_dir = (
                         is_dir
@@ -1711,6 +1792,12 @@ def _scan_tmp(
                         })
                         if is_dir:
                             directories.append(candidates[-1])
+                    elif is_own_pytest_base:
+                        runs = _scan_pytest_runs(
+                            item, now, ephemeral_cutoff_seconds, active_proc_paths
+                        )
+                        candidates.extend(runs)
+                        directories.extend(runs)
                 except (OSError, PermissionError):
                     continue
         except (OSError, PermissionError):
