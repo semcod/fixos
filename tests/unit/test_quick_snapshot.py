@@ -1,5 +1,6 @@
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from fixos.diagnostics import quick_snapshot
 
@@ -560,3 +561,63 @@ def test_resource_snapshot_reports_commit_and_pressure_keys(monkeypatch):
     resources = quick_snapshot._resource_snapshot()
     assert resources["commit"]["percent"] == 120.0
     assert resources["pressure"]["memory_full_avg10"] == 12.0
+
+
+def _inode_alerts(percent, path="/tmp"):
+    resources = _resources()
+    resources["inodes"] = [
+        {"path": path, "total": 1000, "used": 10 * percent, "free": 1000 - 10 * percent, "percent": percent}
+    ]
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    return [a for a in alerts if a["resource"] == "inodes"]
+
+
+def test_inode_alert_levels(monkeypatch):
+    monkeypatch.setattr(quick_snapshot.tempfile, "gettempdir", lambda: "/tmp")
+    assert _inode_alerts(74) == []
+    (warning,) = _inode_alerts(82)
+    assert warning["severity"] == "warning"
+    assert "82%" in warning["message"] and "zostało 180" in warning["message"]
+    assert "fixos cleanup --tmp --list" in warning["message"]
+    assert _inode_alerts(95)[0]["severity"] == "critical"
+    assert "fixos cleanup" not in _inode_alerts(82, path="/")[0]["message"]
+
+
+def test_inode_usage_reports_each_limited_filesystem_once(monkeypatch):
+    devices = {"/": 1, "/tmp": 2, "/tmp/same": 2, "/btrfs": 3}
+    limits = {"/": (100, 40), "/tmp": (1000, 180), "/tmp/same": (1000, 180), "/btrfs": (0, 0)}
+
+    def stat(path):
+        if path not in devices:
+            raise FileNotFoundError(path)
+        return SimpleNamespace(st_dev=devices[path])
+
+    def statvfs(path):
+        total, free = limits[path]
+        return SimpleNamespace(f_files=total, f_ffree=free, f_favail=free)
+
+    fake_os = SimpleNamespace(stat=stat, statvfs=statvfs)
+    monkeypatch.setattr(quick_snapshot, "os", fake_os)
+    rows = quick_snapshot._inode_usage(("/", "/tmp", "/tmp/same", "/btrfs", "/missing"))
+    assert [(row["path"], row["percent"], row["free"]) for row in rows] == [
+        ("/", 60.0, 40),
+        ("/tmp", 82.0, 180),
+    ]
+
+
+def test_quick_summary_shows_inode_use(capsys):
+    from fixos.cli.quick_cmd import render_quick_snapshot
+
+    snapshot = {
+        "resources": _resources() | {"inodes": [{"path": "/tmp", "percent": 82.0}]},
+        "context": {"tech_stack": [], "distribution": "Linux", "profile": "developer"},
+        "safe_reclaim": {"measurement_complete": True, "estimated_max_bytes": 0, "items": []},
+        "review": [],
+        "growth": {"status": "baseline_created", "message": ""},
+        "alerts": [],
+        "duration_ms": 1,
+    }
+    render_quick_snapshot(snapshot, compact=True)
+    assert "pliki /tmp 82%" in capsys.readouterr().out

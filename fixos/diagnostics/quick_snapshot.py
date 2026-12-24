@@ -634,6 +634,33 @@ def _read_commit(memory_total: int, swap_total: int) -> dict[str, Any]:
     }
 
 
+def _inode_usage(paths: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Return file-count (inode) use, once per filesystem that has a fixed limit."""
+    rows: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for path in paths:
+        try:
+            device = os.stat(path).st_dev
+            stat = os.statvfs(path)
+        except (AttributeError, OSError):
+            continue
+        # btrfs and some network filesystems report no inode limit.
+        if device in seen or stat.f_files <= 0:
+            continue
+        seen.add(device)
+        used = stat.f_files - stat.f_ffree
+        rows.append(
+            {
+                "path": path,
+                "total": stat.f_files,
+                "used": used,
+                "free": stat.f_favail,
+                "percent": round(100.0 * used / stat.f_files, 1),
+            }
+        )
+    return rows
+
+
 def _resource_snapshot() -> dict[str, Any]:
     logical_cpus = psutil.cpu_count() or 1
     cpu_percent, processes = _sample_process_load(logical_cpus, interval=0.12)
@@ -677,6 +704,7 @@ def _resource_snapshot() -> dict[str, Any]:
             "free_bytes": disk.free,
             "percent": disk.percent,
         },
+        "inodes": _inode_usage((disk_mount, tempfile.gettempdir())),
         "top_processes": processes,
     }
 
@@ -893,6 +921,8 @@ def _profile_thresholds(profile_name: str) -> dict[str, int | float]:
     defaults: dict[str, int | float] = {
         "disk_usage_warning": 85,
         "disk_usage_critical": 95,
+        "inode_usage_warning": 75,
+        "inode_usage_critical": 95,
         "memory_usage_warning": 80,
         "memory_usage_critical": 90,
         "swap_usage_warning": 75,
@@ -961,6 +991,26 @@ def _alerts(
                 "severity": "warning",
                 "message": (
                     f"Dysk systemowy przekroczył próg profilu {disk_warning:.0f}%."
+                ),
+            }
+        )
+    inode_critical = thresholds.get("inode_usage_critical", 95)
+    for row in resources.get("inodes") or []:
+        if row["percent"] < thresholds.get("inode_usage_warning", 75):
+            continue
+        hint = (
+            " Podgląd czyszczenia: fixos cleanup --tmp --list"
+            if row["path"] == tempfile.gettempdir()
+            else ""
+        )
+        alerts.append(
+            {
+                "resource": "inodes",
+                "severity": "critical" if row["percent"] >= inode_critical else "warning",
+                "message": (
+                    f"Limit liczby plików (i-węzłów) w {row['path']}: zajęte "
+                    f"{row['percent']:.0f}%, zostało {row['free']}. Po wyczerpaniu "
+                    f"zapis kończy się błędem „brak miejsca”.{hint}"
                 ),
             }
         )

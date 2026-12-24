@@ -1,0 +1,108 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-257",
+  "summary": "Report /tmp inode use and clean finished pytest runs",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-257/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_space.py",
+    "fixos/cli/quick_cmd.py",
+    "fixos/diagnostics/quick_snapshot.py",
+    "tests/unit/test_cleanup_tmp.py",
+    "tests/unit/test_quick_snapshot.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "dd078fd539990d372457dbd3880b105d8c706142",
+    "targetBranch": "main",
+    "outcome": "fixos quick reports and warns about inode use of the system and temporary filesystems, and fixos cleanup --tmp returns finished pytest runs one by one when their parent directory is still in use.",
+    "nonGoals": [
+      "Changing retention or safety rules of other /tmp entries.",
+      "Cleaning scratch directories of running agent sessions."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 60,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Reuse the existing /tmp scan, process check and 2-hour test cutoff per pytest-N run; keep the three newest runs, runs whose .lock PID is alive and runs with fresh files. Read inode use with os.statvfs, once per device, and skip filesystems without a limit.",
+      "components": [
+        {
+          "name": "tmp-cleanup",
+          "paths": [
+            "fixos/cli/_cleanup_space.py",
+            "tests/unit/test_cleanup_tmp.py"
+          ]
+        },
+        {
+          "name": "quick-snapshot",
+          "paths": [
+            "fixos/cli/quick_cmd.py",
+            "fixos/diagnostics/quick_snapshot.py",
+            "tests/unit/test_quick_snapshot.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "fixos quick --json adds resources.inodes and alerts with resource \"inodes\""
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit; no stored data changes."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/unit/test_quick_snapshot.py tests/unit/test_quick_cmd.py"
+        ],
+        "evidence": "Alert levels, message and summary line are tested."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/unit/test_quick_snapshot.py"
+        ],
+        "evidence": "A filesystem with f_files=0 is omitted."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q tests/unit/test_cleanup_tmp.py"
+        ],
+        "evidence": "Newest, locked, open, fresh and foreign runs are kept."
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "python -m pytest -q tests/unit/test_cleanup_tmp.py"
+        ],
+        "evidence": "A finished run with 2,500 files is returned."
+      }
+    ]
+  }
+}

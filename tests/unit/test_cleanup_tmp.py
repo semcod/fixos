@@ -2,6 +2,8 @@
 
 import json
 import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -289,3 +291,105 @@ def test_scan_tmp_measures_individually_when_batch_du_fails(monkeypatch, tmp_pat
     candidates = space._scan_tmp(days=1.0, tmp_dir=tmp_path)
 
     assert candidates[0]["size_bytes"] == 4242
+
+
+def _pytest_run(base, number, age_hours, pid=None, files=1):
+    run = base / f"pytest-{number}"
+    case = run / "test_case0"
+    case.mkdir(parents=True)
+    paths = [case, run]
+    for index in range(files):
+        (case / f"{index}.txt").write_text("x")
+        paths.insert(0, case / f"{index}.txt")
+    if pid is not None:
+        (run / ".lock").write_text(str(pid))
+        paths.insert(0, run / ".lock")
+    stamp = time.time() - age_hours * 3600
+    for path in paths:
+        os.utime(path, (stamp, stamp))
+    return run
+
+
+def _dead_pid():
+    child = subprocess.Popen([sys.executable, "-c", ""])
+    child.wait()
+    return child.pid
+
+
+def _names(tmp_path):
+    return {item["name"] for item in space._scan_tmp(days=1.0, tmp_dir=tmp_path)}
+
+
+def test_scan_tmp_returns_finished_pytest_runs_from_a_busy_directory(tmp_path):
+    base = tmp_path / "pytest-of-tom"
+    _pytest_run(base, 1, 48)
+    _pytest_run(base, 2, 48, pid=_dead_pid())
+    _pytest_run(base, 3, 48, pid=os.getpid())  # Long test without new files.
+    _pytest_run(base, 4, 1)
+    _pytest_run(base, 5, 48, files=2500)  # Above the default walk budget.
+    (base / "pytest-9x").mkdir()
+    (base / "pytest-0").symlink_to(base / "pytest-1")
+    for number in (8, 9, 10):
+        _pytest_run(base, number, 48)
+
+    assert _names(tmp_path) == {f"pytest-of-tom/pytest-{n}" for n in (1, 2, 5)}
+
+
+def test_scan_tmp_keeps_pytest_run_with_fresh_nested_file(tmp_path):
+    base = tmp_path / "pytest-of-tom"
+    run = _pytest_run(base, 1, 48)
+    deep = run / "test_case0" / Path(*["d"] * 12)
+    deep.mkdir(parents=True)
+    (deep / "fresh.txt").write_text("x")
+    old = time.time() - 48 * 3600
+    for current, _dirs, _files in os.walk(run):
+        os.utime(current, (old, old))
+    for number in (2, 3, 4, 5):
+        _pytest_run(base, number, 0)
+
+    assert _names(tmp_path) == set()
+
+
+def test_scan_tmp_keeps_pytest_run_open_in_a_process(tmp_path, monkeypatch):
+    base = tmp_path / "pytest-of-tom"
+    for number in range(1, 6):
+        _pytest_run(base, number, 48)
+    monkeypatch.setattr(
+        space,
+        "_active_proc_paths_under",
+        lambda _base: {os.path.realpath(base / "pytest-1" / "test_case0")},
+    )
+
+    assert _names(tmp_path) == {"pytest-of-tom/pytest-2"}
+
+
+def test_scan_tmp_does_not_return_whole_pytest_directory_with_live_lock(tmp_path):
+    base = tmp_path / "pytest-of-tom"
+    _pytest_run(base, 1, 48, pid=os.getpid())
+    old = time.time() - 48 * 3600
+    os.utime(base, (old, old))
+
+    assert _names(tmp_path) == set()
+
+
+def test_scan_tmp_skips_pytest_directory_of_another_user(tmp_path, monkeypatch):
+    base = tmp_path / "pytest-of-other"
+    for number in range(1, 6):
+        _pytest_run(base, number, 48)
+    uid = os.getuid()
+    monkeypatch.setattr(space.os, "getuid", lambda: uid + 1)
+
+    assert _names(tmp_path) == set()
+
+
+def test_cleanup_tmp_removes_only_finished_pytest_runs(tmp_path):
+    base = tmp_path / "pytest-of-tom"
+    for number in range(1, 6):
+        _pytest_run(base, number, 48)
+
+    result = _invoke(
+        space._cleanup_tmp, False, False, False, True, days=1.0, tmp_dir=tmp_path
+    )
+
+    assert result.exit_code == 0
+    assert sorted(path.name for path in base.iterdir()) == ["pytest-3", "pytest-4", "pytest-5"]

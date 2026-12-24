@@ -43,6 +43,10 @@ def render_quick_snapshot(snapshot: dict[str, Any], *, compact: bool = False) ->
         f"RAM {resources['memory']['percent']:.0f}% · "
         f"dysk {resources['disk']['percent']:.0f}% "
         f"({_human_bytes(resources['disk']['free_bytes'])} wolne)"
+        + "".join(
+            f" · pliki {row['path']} {row['percent']:.0f}%"
+            for row in resources.get("inodes") or []
+        )
     )
     complete_note = "" if safe["measurement_complete"] else " (częściowy pomiar)"
     click.echo(
