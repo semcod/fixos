@@ -129,3 +129,73 @@ def test_hardlink_provenance_is_visible_and_escaped_in_all_reports(
     assert set(json.loads(rows[0]["observed_paths"])) == {str(cache), str(alias)}
     assert rows[0]["observed_at"]
     assert rows[0]["observed_paths_may_be_incomplete"] == "False"
+
+
+def _attribute_root_tree(tmp_path):
+    root = tmp_path / "root"
+    (root / "usr/lib").mkdir(parents=True)
+    (root / "usr/lib/tool.bin").write_bytes(b"x" * 10_000)
+    (root / "var/log/journal").mkdir(parents=True)
+    (root / "var/log/journal/system.journal").write_bytes(b"x" * 8_192)
+    (root / "var/log/syslog").write_bytes(b"x" * 4_096)
+    (root / "var/log/syslog.1.gz").write_bytes(b"x" * 1_024)
+    (root / "etc/logrotate.d").mkdir(parents=True)
+    (root / "etc/logrotate.d/rsyslog").write_text(
+        '"/var/log/syslog"\n{\n    rotate 1\n    weekly\n}\n', encoding="utf-8"
+    )
+    (root / "etc/systemd/journald.conf.d").mkdir(parents=True)
+    (root / "etc/systemd/journald.conf.d/95-retention.conf").write_text(
+        "[Journal]\nSystemMaxUse=4K\n", encoding="utf-8"
+    )
+    return root
+
+
+def test_attribute_root_cli_reports_attribution_rotation_and_candidates(tmp_path):
+    root = _attribute_root_tree(tmp_path)
+    before = (root / "var/log/syslog").read_bytes()
+    result = CliRunner().invoke(
+        storage,
+        [
+            "--attribute-root",
+            "--root",
+            str(root),
+            "--json",
+            "--attribution-max-seconds",
+            "5",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.output)
+    assert report["schema"] == "fixos.root-attribution/v1"
+    assert report["data_mutations"] == 0
+    assert report["attribution"]["owners"]
+    assert report["rotation"]["logrotate"]["effective"]["rotate"] == "1"
+    assert report["rotation"]["journald"]["sizes"]["SystemMaxUse"] == 4 * 1024
+    assert report["cleanup_candidates"]
+    assert all(
+        candidate["executed"] is False and candidate["requires_approval"] is True
+        for candidate in report["cleanup_candidates"]
+    )
+    assert (root / "var/log/syslog").read_bytes() == before
+
+
+def test_attribute_root_cli_table_names_approval_and_effect(tmp_path):
+    root = _attribute_root_tree(tmp_path)
+    result = CliRunner().invoke(
+        storage,
+        ["--root-attribution", "--root", str(root), "--attribution-max-seconds", "5"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "Kandydaci do zatwierdzenia" in result.output
+    assert "wymaga zgody: True" in result.output
+    assert "szacowany odzysk" in result.output
+    assert "tylko odczyt" in result.output
+
+
+def test_attribute_root_cli_rejects_csv_format(tmp_path):
+    root = _attribute_root_tree(tmp_path)
+    result = CliRunner().invoke(
+        storage, ["--attribute-root", "--root", str(root), "--format", "csv"]
+    )
+    assert result.exit_code != 0
+    assert "table lub json" in result.output
