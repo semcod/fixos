@@ -215,8 +215,8 @@ This file indexes governance tickets without taking ownership of
 | **ticket-216** | [`README.md`](./ticket-216/README.md) | - | - | - | - | - |
 | **ticket-217** | [`README.md`](./ticket-217/README.md) | - | - | - | - | - |
 | **ticket-218** | [`README.md`](./ticket-218/README.md) | - | - | - | - | - |
-| **ticket-219** | [`README.md`](./ticket-219/README.md) | - | - | - | - | - |
-| **ticket-220** | [`README.md`](./ticket-220/README.md) | - | - | - | - | - |
+| **ticket-219** | [`README.md`](./ticket-219/README.md) | - | - |  [`ai-codex.md`](./ticket-219/ai-codex.md) | - | - |
+| **ticket-220** | [`README.md`](./ticket-220/README.md) | - | - |  [`ai-codex.md`](./ticket-220/ai-codex.md) | - | - |
 | **ticket-221** | [`README.md`](./ticket-221/README.md) | - | - | - | - | - |
 | **ticket-222** | [`README.md`](./ticket-222/README.md) | - | - | - | - | - |
 | **ticket-223** | [`README.md`](./ticket-223/README.md) | - | - | - | - | - |
@@ -248,5 +248,7 @@ This file indexes governance tickets without taking ownership of
 | **ticket-253** | [`README.md`](./ticket-253/README.md) | - | - | - | - | - |
 | **ticket-254** | [`README.md`](./ticket-254/README.md) | - | - | - | - | - |
 | **ticket-255** | [`README.md`](./ticket-255/README.md) | - | - | - | - | - |
+| **ticket-256** | [`README.md`](./ticket-256/README.md) | - | - | - | - | - |
 | **ticket-257** | [`README.md`](./ticket-257/README.md) | - | - | - | - | - |
+| **ticket-258** | [`README.md`](./ticket-258/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->

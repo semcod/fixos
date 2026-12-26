@@ -10,6 +10,7 @@ from pathlib import Path
 import click
 
 from fixos.diagnostics.large_files import analyze_large_files
+from fixos.diagnostics.root_attribution import collect_root_attribution
 
 
 def _cell(value: object) -> str:
@@ -213,6 +214,137 @@ def render_report(report: dict, output_format: str) -> str:
     return render_table(report)
 
 
+def _status_label(record: dict) -> str:
+    status = record.get("status", "?")
+    if record.get("timed_out"):
+        return f"{status} (timeout)"
+    if record.get("permission_denied"):
+        return f"{status} (brak dostępu)"
+    if record.get("budget_exhausted"):
+        return f"{status} (limit wpisów)"
+    return status
+
+
+def render_attribution_table(report: dict) -> str:
+    attribution = report["attribution"]
+    rotation = report["rotation"]
+    usage = attribution["filesystem"]
+    lines = [
+        "Fixos storage — atrybucja zajętości /, rotacja logów i plan czyszczenia (tylko odczyt, bez LLM)",
+        f"Obserwacja UTC: {report['observed_at']}",
+        f"Root: {_display(report['root'])}",
+        f"System plików: zajęte {_size(usage.get('used_bytes'))} / {_size(usage.get('total_bytes'))} "
+        f"({usage.get('used_percent')}%), dostępne {_size(usage.get('available_bytes'))}; "
+        f"status: {usage.get('status')}",
+        f"Przypisane do właścicieli: {_size(attribution.get('attributed_bytes'))}; "
+        f"nieprzypisane: {_size(attribution.get('unattributed_bytes'))}",
+        "",
+        "Właściciele (posortowane po zajętych bajtach):",
+    ]
+    for owner in sorted(
+        attribution["owners"],
+        key=lambda item: (-(item.get("allocated_bytes") or 0), item["owner"]),
+    ):
+        lines.append(
+            f"  {owner['owner']:<8} {_size(owner.get('allocated_bytes')):>12} | "
+            f"{_status_label(owner)} | pliki: {owner.get('files', 0)} | "
+            f"{_display(owner['path'])}"
+        )
+        if owner.get("error_samples"):
+            lines.append(
+                "      przykłady błędów: "
+                + ", ".join(
+                    f"{sample.get('error')}:{_display(sample.get('path'))}"
+                    for sample in owner["error_samples"][:3]
+                )
+            )
+    lines.append("")
+    lines.append("Podwłaściciele (zawarte w rodzicu, nie sumowane podwójnie):")
+    for owner in sorted(
+        attribution["sub_owners"],
+        key=lambda item: (-(item.get("allocated_bytes") or 0), item["owner"]),
+    ):
+        lines.append(
+            f"  {owner['owner']:<10} {_size(owner.get('allocated_bytes')):>12} | "
+            f"{_status_label(owner)} | w: {owner['subset_of']} | {_display(owner['path'])}"
+        )
+    if attribution["blocked_measurements"]:
+        lines.append("")
+        lines.append("Pomiary częściowe lub zablokowane:")
+        for item in attribution["blocked_measurements"]:
+            lines.append(
+                f"  {item['owner']}: {_status_label(item)} | {_display(item['path'])}"
+            )
+    for note in attribution.get("limitations", []):
+        lines.append(f"  Uwaga: {_display(note)}")
+
+    logrotate = rotation["logrotate"]
+    journald = rotation["journald"]
+    lines.extend(
+        [
+            "",
+            "Rotacja logów:",
+            f"  logrotate: {logrotate.get('status')}; efektywne: "
+            + _display(json.dumps(logrotate.get("effective", {}), ensure_ascii=False, sort_keys=True)),
+            f"  journald: {journald.get('status')}; efektywne: "
+            + _display(json.dumps(journald.get("effective", {}), ensure_ascii=False, sort_keys=True)),
+            f"  Dziennik /var/log/journal: {_size(rotation['journal_usage'].get('allocated_bytes'))}; "
+            f"szacowany nadmiar do limitu: {_size(rotation.get('journal_reclaimable_estimate_bytes'))}",
+        ]
+    )
+    for log in rotation["logs"]:
+        if not log["present"]:
+            continue
+        lines.append(
+            f"  {log['name']}: bieżący {_size(log['current_allocated_bytes'])}; "
+            f"rotacje {len(log['rotated_files'])} plików / "
+            f"{_size(log['rotated_allocated_bytes'])}; "
+            f"polityka keep={log.get('policy_keep')}; "
+            f"szacowany odzysk: {_size(log.get('reclaimable_estimate_bytes'))}"
+        )
+    for note in rotation.get("limitations", []):
+        lines.append(f"  Uwaga: {_display(note)}")
+
+    lines.extend(
+        [
+            "",
+            "Kandydaci do zatwierdzenia (nic nie zostało wykonane):",
+        ]
+    )
+    if not report["cleanup_candidates"]:
+        lines.append("  Brak kandydatów w zaobserwowanym zakresie.")
+    for candidate in report["cleanup_candidates"]:
+        lines.append(
+            f"  {candidate['id']} | właściciel: {candidate['owner']} | "
+            f"atrybucja: {_size(candidate.get('attributed_bytes'))} | "
+            f"szacowany odzysk: {_size(candidate.get('reclaimable_estimate_bytes'))} "
+            f"(szacunek={candidate.get('estimate')})"
+        )
+        lines.append(f"    ścieżki: {', '.join(_display(p) for p in candidate['paths'])}")
+        lines.append(f"    skutek: {_display(candidate['effect'])}")
+        lines.append(
+            "    wymaga zgody: "
+            f"{candidate.get('requires_approval')}; zmiana usługi: "
+            f"{candidate.get('requires_service_change')}; wykonano: {candidate.get('executed')}"
+        )
+    lines.append("")
+    lines.append(
+        "Bajty przypisane pochodzą z pomiaru; `szacowany odzysk` jest wyliczeniem "
+        "z polityki i wymaga zatwierdzenia przed jakimkolwiek usunięciem."
+    )
+    return "\n".join(lines) + "\n"
+
+
+def render_attribution_report(report: dict, output_format: str) -> str:
+    if output_format == "json":
+        return json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+    if output_format != "table":
+        raise click.UsageError(
+            "--attribute-root obsługuje tylko --format table lub json."
+        )
+    return render_attribution_table(report)
+
+
 @click.command("storage")
 @click.argument(
     "paths", nargs=-1, type=click.Path(exists=True, file_okay=False, path_type=Path)
@@ -263,6 +395,36 @@ def render_report(report: dict, output_format: str) -> str:
     default=False,
     help="Zweryfikuj binarkę fixos-native (SHA-256, capabilities, kanarek względem Pythona i test rollbacku).",
 )
+@click.option(
+    "--attribute-root",
+    "--root-attribution",
+    "attribute_root",
+    is_flag=True,
+    default=False,
+    help="Zmierz użycie głównego systemu plików według właścicieli i pokaż plan czyszczenia (tylko odczyt).",
+)
+@click.option(
+    "--root",
+    "root_path",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=Path("/"),
+    show_default=True,
+    help="Korzeń pomiaru dla --attribute-root.",
+)
+@click.option(
+    "--attribution-max-seconds",
+    default=20.0,
+    type=click.FloatRange(min=0.01, max=3600),
+    show_default=True,
+    help="Łączny budżet czasu atrybucji, dzielony między właścicieli.",
+)
+@click.option(
+    "--attribution-max-entries",
+    default=200_000,
+    type=click.IntRange(1, 5_000_000),
+    show_default=True,
+    help="Limit wpisów podczas atrybucji i inspekcji rotacji.",
+)
 def storage(
     paths,
     min_mb,
@@ -273,11 +435,18 @@ def storage(
     json_output,
     output,
     verify_native,
+    attribute_root,
+    root_path,
+    attribution_max_seconds,
+    attribution_max_entries,
 ):
     """Diagnozuj duże pliki i pogrupuj decyzje bez kasowania i bez LLM.
 
     Domyślnie skanuje HOME, na jednym systemie plików. Podaj / dla hosta lub
     konkretne katalogi dla szybszej analizy. Budżet i błędy są jawne.
+
+    Z --attribute-root raportuje zajętość / według właścicieli, politykę
+    rotacji syslog/journald i kandydatów do zatwierdzenia; nic nie usuwa.
     """
     if json_output:
         if output_format not in {"table", "json"}:
@@ -285,9 +454,18 @@ def storage(
         output_format = "json"
     if not math.isfinite(min_mb) or not math.isfinite(max_seconds):
         raise click.UsageError("Próg i budżet muszą być liczbami skończonymi.")
+    if attribute_root and verify_native:
+        raise click.UsageError("--attribute-root nie łączy się z --verify-native.")
     try:
         target_paths = list(paths) or [Path.home()]
-        if verify_native:
+        if attribute_root:
+            report = collect_root_attribution(
+                root_path,
+                deadline_seconds=attribution_max_seconds,
+                max_entries=attribution_max_entries,
+            )
+            rendered = render_attribution_report(report, output_format)
+        elif verify_native:
             from fixos.diagnostics.native_scan import run_native_scanner_canary
 
             canary = run_native_scanner_canary(
