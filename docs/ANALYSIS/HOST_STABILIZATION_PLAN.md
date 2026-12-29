@@ -23,26 +23,28 @@
 <!-- docs:section summary -->
 ## Wniosek
 
-Pomiar z 29/30 grudnia 2026 (23:54–00:03 CET) był tylko do odczytu. Swap jest pełny: 39,9 z 40 GiB. Najwięcej da przeniesienie plików emulatora z `/tmp` na dysk oraz zamknięcie nieużywanych kart Chrome. Zmiana częstotliwości timerów da mało. Nic nie zostało zatrzymane ani usunięte. Każdy krok poniżej wymaga zgody właściciela.
+Pomiar z 29/30 grudnia 2026 (23:54–00:03 CET) był tylko do odczytu. Swap był pełny: 39,9 z 40 GiB. Główną przyczyną były pliki emulatora w `/tmp`. Ich właściciel usunął je po zgłoszeniu i swap spadł do 29,1 GiB. Obciążenie CPU się nie zmieniło. Następny największy krok to zamknięcie nieużywanych kart Chrome. Zmiana częstotliwości timerów da mało. Pozostałe kroki wymagają zgody właściciela.
 
 <!-- docs:section details -->
 ## Pomiar i kolejność działań
 
-| Miara | Wynik |
-| --- | --- |
-| Load przy 16 CPU | 83 / 75 / 60 |
-| Użycie CPU przez 40 s | 15,3 z 16 rdzeni |
-| CPU PSI some, 60 s | 70% |
-| IO PSI full, 60 s | 2,3% |
-| Dostępny RAM | 24 z 61 GiB |
-| `/tmp` (tmpfs, limit 31 GiB) | 17 GiB |
-| Wolny dysk | 36 GiB (99% zajęte) |
+| Miara | Przed krokiem 1 | Po kroku 1 (00:06) |
+| --- | --- | --- |
+| Zajęty swap | 39,9 GiB | 29,1 GiB |
+| `/tmp` (tmpfs, limit 31 GiB) | 17 GiB | 1,2 GiB |
+| Dostępny RAM z 61 GiB | 24 GiB | 28,5 GiB |
+| Load przy 16 CPU | 83 / 75 / 60 | 72 / 75 / 69 |
+| CPU PSI some, 60 s | 70% | 75% |
+| IO PSI full, 60 s | 2,3% | 0,8% |
+| Wolny dysk | 36 GiB | 35 GiB |
 
-`/tmp` jest w pamięci. Pliki, których nie widać w `Shmem` (6 GiB), trafiły do swapu. To szacunkowo 11 GiB.
+Przed krokiem 1 CPU pracował średnio na 15,3 z 16 rdzeni (próbka 40 s).
+
+`/tmp` jest w pamięci. Pliki, których nie widać w `Shmem` (6 GiB), trafiły do swapu. Szacunek 11 GiB zgadza się ze spadkiem swapu.
 
 | Krok | Działanie | Możliwy efekt | Decyduje |
 | --- | --- | --- | --- |
-| 1 | Usunąć katalogi zakończonych prób emulatora Androida, nowe próby zapisywać na dysku | do 12 GiB pamięci | właściciel prób |
+| 1 | Usunąć pliki zakończonych prób emulatora Androida, nowe próby zapisywać na dysku | wykonane | właściciel prób |
 | 2 | Zamknąć nieużywane karty Chrome (327 procesów kart) | do 6,6 GiB swapu i 2 GiB RAM | użytkownik |
 | 3 | Zwolnić bezczynny model Ollama i skrócić `OLLAMA_KEEP_ALIVE` z 24 h | 2,1 GiB swapu | właściciel hosta |
 | 4 | Ograniczyć liczbę równoległych agentów i audytów floty | zależnie od liczby | właściciel hosta |

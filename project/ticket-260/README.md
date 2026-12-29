@@ -13,7 +13,7 @@ Publish a read-only measurement of host memory and CPU pressure and an ordered p
 ## Acceptance criteria
 
 - [x] AC-01: The plan is in `docs/ANALYSIS/HOST_STABILIZATION_PLAN.md` and passes the documentation standard.
-- [x] AC-02: No process, file or service on the host was changed.
+- [x] AC-02: This ticket changed no process, file or service on the host. The owner of the emulator runs removed their own temporary files.
 
 ## Tracking boundary
 
