@@ -1,0 +1,143 @@
+{
+  "schema": "wellmanifest.dockuri/manifest/v1",
+  "app": "semcod-fixos",
+  "version": "1.0.0",
+  "repository": "https://github.com/semcod/fixos",
+  "authority": "catalog_only_no_execution_grant",
+  "grants_execution_authority": false,
+  "operations": [
+    {
+      "id": "parse_fixos_retention_days",
+      "uri": "proc://semcod-fixos/parse-retention-days/v1",
+      "description": "Parse a human retention specification such as 24h, 7d, 2w, or 30m into float days.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "fixos/cli/_cleanup_space.py:parse_retention_days",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "retention": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "default_days": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "check_fixos_ephemeral_docker_tag",
+      "uri": "proc://semcod-fixos/check-ephemeral-docker-tag/v1",
+      "description": "Check fail-closed whether a Docker image reference carries an ephemeral qualification or cache tag.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "fixos/cli/_auto_cleanup.py:is_ephemeral_docker_image_tag",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ref"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "strip_fixos_remediation_plan",
+      "uri": "proc://semcod-fixos/strip-remediation-plan/v1",
+      "description": "Strip machine remediation plan blocks from a human-readable diagnosis string.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "fixos/agent/session_core.py:strip_remediation_plan",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reply"
+        ],
+        "properties": {
+          "reply": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "format_fixos_duration",
+      "uri": "proc://semcod-fixos/format-duration/v1",
+      "description": "Format an integer duration in seconds as HH:MM:SS.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "fixos/agent/session_io.py:fmt_time",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "s"
+        ],
+        "properties": {
+          "s": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "extract_fixos_search_topic",
+      "uri": "proc://semcod-fixos/extract-search-topic/v1",
+      "description": "Extract concise Linux diagnostics search keywords from an LLM reply.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "fixos/agent/session_core.py:extract_search_topic",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "llm_reply"
+        ],
+        "properties": {
+          "llm_reply": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "extract_fixos_remediation_fixes",
+      "uri": "proc://semcod-fixos/extract-remediation-fixes/v1",
+      "description": "Extract (command, comment) remediation candidate pairs from an LLM reply.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "fixos/agent/session_core.py:extract_fixes",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reply"
+        ],
+        "properties": {
+          "reply": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}
