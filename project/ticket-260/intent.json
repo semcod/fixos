@@ -1,0 +1,73 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-260",
+  "summary": "Publish host memory and load stabilization plan",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-260/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/ANALYSIS/HOST_STABILIZATION_PLAN.md",
+    "docs/README.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "06a8798f19dce21db9edff739d775f314c700459",
+    "targetBranch": "main",
+    "outcome": "Publish a read-only measurement of host memory and CPU pressure and an ordered stabilization plan with consent, checks and rollback.",
+    "nonGoals": [
+      "Stopping processes, deleting files or changing services.",
+      "Measuring disk candidates, which another ticket owns."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add one compact v2 analysis document.",
+      "components": [
+        {
+          "name": "docs",
+          "paths": [
+            "docs/ANALYSIS/HOST_STABILIZATION_PLAN.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the document."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh"
+        ],
+        "evidence": "The document passes the documentation standard and governance checks."
+      }
+    ]
+  }
+}
