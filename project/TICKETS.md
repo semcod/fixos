@@ -251,4 +251,5 @@ This file indexes governance tickets without taking ownership of
 | **ticket-256** | [`README.md`](./ticket-256/README.md) | - | - | - | - | - |
 | **ticket-257** | [`README.md`](./ticket-257/README.md) | - | - | - | - | - |
 | **ticket-258** | [`README.md`](./ticket-258/README.md) | - | - | - | - | - |
+| **ticket-259** | [`README.md`](./ticket-259/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->
