@@ -30,6 +30,10 @@
             "minimum": 0
           }
         }
+      },
+      "outputSchema": {
+        "type": "number",
+        "minimum": 0
       }
     },
     {
@@ -52,6 +56,9 @@
             "minLength": 1
           }
         }
+      },
+      "outputSchema": {
+        "type": "boolean"
       }
     },
     {
@@ -73,6 +80,9 @@
             "type": "string"
           }
         }
+      },
+      "outputSchema": {
+        "type": "string"
       }
     },
     {
@@ -95,6 +105,10 @@
             "minimum": 0
           }
         }
+      },
+      "outputSchema": {
+        "type": "string",
+        "pattern": "^\\d{2,}:\\d{2}:\\d{2}$"
       }
     },
     {
@@ -116,6 +130,9 @@
             "type": "string"
           }
         }
+      },
+      "outputSchema": {
+        "type": "string"
       }
     },
     {
@@ -134,6 +151,17 @@
         ],
         "properties": {
           "reply": {
+            "type": "string"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
             "type": "string"
           }
         }
