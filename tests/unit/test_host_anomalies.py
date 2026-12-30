@@ -383,3 +383,121 @@ def test_remove_tree_retry_preserves_non_exec_mode_on_regular_files_and_removes_
     err_ro = ha._remove_tree(ro_dir)
     assert err_ro is None
     assert not ro_dir.exists()
+
+
+def _write_fake_mem(
+    proc: Path,
+    *,
+    mem_total_kib: int = 64 * MIB // 1024,
+    mem_avail_kib: int = 32 * MIB // 1024,
+    swap_total_kib: int = 40 * MIB // 1024,
+    swap_free_kib: int = 2 * MIB // 1024,
+    swaps: str = "Filename\tType\tSize\tUsed\tPriority\n/swapfile\tfile\t40960\t38912\t-2\n",
+) -> None:
+    proc.mkdir(parents=True, exist_ok=True)
+    (proc / "uptime").write_text("100000.0 0.0\n", encoding="utf-8")
+    (proc / "meminfo").write_text(
+        f"MemTotal:       {mem_total_kib} kB\n"
+        f"MemAvailable:   {mem_avail_kib} kB\n"
+        f"SwapTotal:      {swap_total_kib} kB\n"
+        f"SwapFree:       {swap_free_kib} kB\n",
+        encoding="utf-8",
+    )
+    (proc / "swaps").write_text(swaps, encoding="utf-8")
+
+
+def _write_fake_cgroup(
+    cg: Path,
+    *,
+    high: str = "max",
+    max_val: str = "max",
+    high_ev: int = 0,
+    max_ev: int = 0,
+    oom_ev: int = 0,
+    swap_cur: int = 0,
+    mem_cur: int = 100 * MIB,
+) -> None:
+    cg.mkdir(parents=True, exist_ok=True)
+    (cg / "memory.high").write_text(f"{high}\n", encoding="utf-8")
+    (cg / "memory.max").write_text(f"{max_val}\n", encoding="utf-8")
+    (cg / "memory.current").write_text(f"{mem_cur}\n", encoding="utf-8")
+    (cg / "memory.swap.current").write_text(f"{swap_cur}\n", encoding="utf-8")
+    (cg / "memory.events").write_text(
+        f"low 0\nhigh {high_ev}\nmax {max_ev}\noom {oom_ev}\noom_kill 0\n",
+        encoding="utf-8",
+    )
+
+
+def test_cgroup_throttling_and_disk_only_swap_detected_when_ram_free(tmp_path):
+    proc = tmp_path / "proc"
+    cg_root = tmp_path / "cgroup"
+    _write_fake_mem(proc)
+
+    svc = cg_root / "user.slice/user-1000.slice/user@1000.service/app.slice/willmux-https.service"
+    _write_fake_cgroup(
+        svc,
+        high=str(1500 * MIB),
+        max_val=str(2048 * MIB),
+        high_ev=150_000,
+        swap_cur=800 * MIB,
+    )
+    ctr = cg_root / "system.slice/docker-fbe5e19726f98a103c1e92c87035db163589fbddc802077c4755cac6d7f5327c.scope"
+    _write_fake_cgroup(
+        ctr,
+        high="max",
+        max_val=str(3072 * MIB),
+        max_ev=50_000,
+        swap_cur=900 * MIB,
+    )
+    unlimited = cg_root / "system.slice/unlimited.service"
+    _write_fake_cgroup(unlimited, high="max", max_val="max", high_ev=999_999, swap_cur=999 * MIB)
+
+    found = ha.scan_cgroup_memory_throttling(cgroup_root=cg_root, proc=proc)
+    by_cat = [f["category"] for f in found]
+    assert "swap-without-zram" in by_cat
+    cg_findings = [f for f in found if f["category"] == "cgroup-memory-throttle"]
+    assert len(cg_findings) == 2
+    assert all(f["removable"] is False for f in found)
+    assert cg_findings[0]["severity"] == "high"
+    assert "willmux-https.service" in cg_findings[0]["subject"]
+    assert any("systemctl --user set-property willmux-https.service" in c for c in cg_findings[0]["suggested_commands"])
+    assert cg_findings[1]["severity"] == "medium"
+    assert any("docker update --memory" in c for c in cg_findings[1]["suggested_commands"])
+
+
+def test_cgroup_throttling_suppressed_when_host_ram_scarce_and_zram_present(tmp_path):
+    proc = tmp_path / "proc"
+    cg_root = tmp_path / "cgroup"
+    _write_fake_mem(
+        proc,
+        mem_total_kib=64 * MIB // 1024,
+        mem_avail_kib=5 * MIB // 1024,  # ~7.8% < 20%
+        swaps="Filename\tType\tSize\tUsed\tPriority\n/dev/zram0\tpartition\t16384\t1024\t100\n",
+    )
+    svc = cg_root / "user.slice/user-1000.slice/user@1000.service/app.slice/tight.service"
+    _write_fake_cgroup(svc, high=str(1024 * MIB), high_ev=500_000, swap_cur=500 * MIB)
+    assert ha.scan_cgroup_memory_throttling(cgroup_root=cg_root, proc=proc) == []
+
+    # With plenty of free RAM and active zRAM, swap-without-zram is NOT emitted
+    _write_fake_mem(
+        proc,
+        mem_total_kib=64 * MIB // 1024,
+        mem_avail_kib=32 * MIB // 1024,
+        swaps="Filename\tType\tSize\tUsed\tPriority\n/dev/zram0\tpartition\t16384\t1024\t100\n/swapfile\tfile\t40960\t38912\t-2\n",
+    )
+    found = ha.scan_cgroup_memory_throttling(cgroup_root=cg_root, proc=proc)
+    assert [f["category"] for f in found] == ["cgroup-memory-throttle"]
+
+
+def test_scan_processes_includes_cgroup_findings_when_requested(tmp_path):
+    proc = tmp_path / "proc"
+    cg_root = tmp_path / "cgroup"
+    _write_fake_mem(proc)
+    svc = cg_root / "user.slice/user-1000.slice/user@1000.service/app.slice/demo.service"
+    _write_fake_cgroup(svc, high=str(1024 * MIB), high_ev=200_000, swap_cur=400 * MIB)
+
+    findings = ha.scan_processes(proc=proc, cgroup_root=cg_root, ticks=100, uptime=100000.0)
+    cats = {f["category"] for f in findings}
+    assert "cgroup-memory-throttle" in cats
+    assert "swap-without-zram" in cats
+

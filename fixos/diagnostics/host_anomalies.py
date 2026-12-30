@@ -397,9 +397,201 @@ def scan_ide_indexes(
 # --- 5. leaked and unreaped processes ---------------------------------------
 
 
+def _read_meminfo_kib(proc: Path) -> dict[str, int]:
+    """Read MemTotal, MemAvailable, SwapTotal and SwapFree in KiB."""
+    values: dict[str, int] = {}
+    try:
+        text = (proc / "meminfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return values
+    for line in text.splitlines():
+        key, _, rest = line.partition(":")
+        if key not in {"MemTotal", "MemAvailable", "SwapTotal", "SwapFree"}:
+            continue
+        parts = rest.split()
+        if len(parts) >= 1 and parts[0].isdecimal():
+            values[key] = int(parts[0])
+    return values
+
+
+def _has_zram_swap(proc: Path) -> bool | None:
+    """Return True if /proc/swaps lists /dev/zram*, False if absent, None on error."""
+    try:
+        lines = (proc / "swaps").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in lines[1:]:
+        if line.startswith("/dev/zram"):
+            return True
+    return False
+
+
+def _read_cgroup_int(path: Path) -> int | None:
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    if raw == "max" or not raw.isdecimal():
+        return None
+    return int(raw)
+
+
+def _read_cgroup_events(path: Path) -> dict[str, int]:
+    events: dict[str, int] = {}
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return events
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].isdecimal():
+            events[parts[0]] = int(parts[1])
+    return events
+
+
+def _fmt_mib(num_bytes: int) -> str:
+    return f"{max(1, round(num_bytes / MIB))}M"
+
+
+def _cgroup_suggestions(rel_path: str, cgroup_dir: Path, high_limit: int | None, max_limit: int | None) -> list[str]:
+    name = cgroup_dir.name
+    if "user@" in rel_path and name.endswith((".service", ".slice")):
+        cmds = [f"systemctl --user cat {name}"]
+        props = []
+        if high_limit is not None:
+            props.append(f"MemoryHigh={_fmt_mib(high_limit * 2)}")
+        if max_limit is not None:
+            props.append(f"MemoryMax={_fmt_mib(max_limit * 2)}")
+        if props:
+            cmds.append(f"systemctl --user set-property {name} {' '.join(props)}")
+        return cmds
+    if name.startswith("docker-") and name.endswith(".scope"):
+        short_id = name[len("docker-") : -len(".scope")][:12]
+        cmds = [f"docker inspect {short_id}"]
+        if max_limit is not None:
+            cmds.append(f"docker update --memory {_fmt_mib(max_limit * 2)} {short_id}")
+        return cmds
+    return [f"cat {cgroup_dir / 'memory.events'}"]
+
+
+def scan_cgroup_memory_throttling(
+    *,
+    cgroup_root: Path = Path("/sys/fs/cgroup"),
+    proc: Path = Path("/proc"),
+    min_high_events: int = 10_000,
+    min_max_events: int = 10_000,
+    min_swap_bytes: int = 256 * MIB,
+    min_host_avail_pct: float = 20.0,
+    max_cgroups: int = 4096,
+) -> list[dict]:
+    """Detect cgroup v2 throttling and full disk-only swap while host RAM is free."""
+    mem = _read_meminfo_kib(proc)
+    mem_total = mem.get("MemTotal", 0)
+    mem_avail = mem.get("MemAvailable", 0)
+    if mem_total <= 0:
+        return []
+    host_avail_pct = round(100.0 * mem_avail / mem_total, 2)
+    if host_avail_pct < min_host_avail_pct:
+        return []
+
+    findings: list[dict] = []
+    swap_total = mem.get("SwapTotal", 0)
+    swap_free = mem.get("SwapFree", swap_total)
+    if swap_total > 0:
+        swap_used_pct = round(100.0 * (swap_total - swap_free) / swap_total, 2)
+        zram_present = _has_zram_swap(proc)
+        if swap_used_pct >= 80.0 and zram_present is False:
+            findings.append(
+                _finding(
+                    "swap-without-zram",
+                    "medium",
+                    str(proc / "swaps"),
+                    f"Swap zajęty w {swap_used_pct:.1f}% bez zRAM przy "
+                    f"{host_avail_pct:.1f}% wolnego RAM na hoście.",
+                    ["fixswap setup --profile ai", "swapon --show"],
+                    swap_used_pct=swap_used_pct,
+                    host_available_pct=host_avail_pct,
+                    zram_present=False,
+                )
+            )
+
+    if cgroup_root.is_symlink() or not cgroup_root.is_dir():
+        return findings
+
+    candidates: list[tuple[tuple[int, int], dict]] = []
+    visited = 0
+    try:
+        walker = os.walk(cgroup_root, followlinks=False)
+        for root_str, _dirs, files in walker:
+            visited += 1
+            if visited > max_cgroups:
+                break
+            if "memory.events" not in files:
+                continue
+            cg_dir = Path(root_str)
+            if cg_dir == cgroup_root or cg_dir.is_symlink():
+                continue
+            high_limit = _read_cgroup_int(cg_dir / "memory.high")
+            max_limit = _read_cgroup_int(cg_dir / "memory.max")
+            if high_limit is None and max_limit is None:
+                continue
+            events = _read_cgroup_events(cg_dir / "memory.events")
+            high_ev = events.get("high", 0)
+            max_ev = events.get("max", 0)
+            oom_ev = events.get("oom", 0)
+            oom_kill_ev = events.get("oom_kill", 0)
+            if high_ev < min_high_events and max_ev < min_max_events:
+                continue
+            swap_cur = _read_cgroup_int(cg_dir / "memory.swap.current") or 0
+            mem_cur = _read_cgroup_int(cg_dir / "memory.current") or 0
+            if (
+                swap_cur < min_swap_bytes
+                and high_ev < min_high_events * 10
+                and max_ev < min_max_events * 10
+            ):
+                continue
+            try:
+                rel_path = str(cg_dir.relative_to(cgroup_root))
+            except ValueError:
+                rel_path = str(cg_dir)
+            severity = (
+                "high"
+                if high_ev >= 100_000 or max_ev >= 100_000 or oom_ev > 0
+                else "medium"
+            )
+            detail = (
+                f"cgroup {cg_dir.name} throttlowany (high={high_ev}, max={max_ev}, "
+                f"swap={swap_cur / MIB:.0f} MiB) przy {host_avail_pct:.1f}% wolnego RAM."
+            )
+            finding = _finding(
+                "cgroup-memory-throttle",
+                severity,
+                rel_path,
+                detail,
+                _cgroup_suggestions(rel_path, cg_dir, high_limit, max_limit),
+                high_events=high_ev,
+                max_events=max_ev,
+                oom_events=oom_ev,
+                oom_kill_events=oom_kill_ev,
+                memory_current_bytes=mem_cur,
+                memory_high_bytes=high_limit,
+                memory_max_bytes=max_limit,
+                swap_current_bytes=swap_cur,
+                host_available_pct=host_avail_pct,
+            )
+            candidates.append(((high_ev + max_ev, swap_cur), finding))
+    except OSError:
+        return findings
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    findings.extend(item[1] for item in candidates[:10])
+    return findings
+
+
 def scan_processes(
     *,
     proc: Path = Path("/proc"),
+    cgroup_root: Path | None = None,
     min_group: int = 50,
     min_zombies: int = 10,
     min_age_seconds: int = 86400,
@@ -474,6 +666,15 @@ def scan_processes(
                 parent_pid=parent,
                 count=count,
             )
+        )
+    effective_cgroup = (
+        cgroup_root
+        if cgroup_root is not None
+        else (Path("/sys/fs/cgroup") if proc == Path("/proc") else None)
+    )
+    if effective_cgroup is not None:
+        findings.extend(
+            scan_cgroup_memory_throttling(cgroup_root=effective_cgroup, proc=proc)
         )
     return findings
 
