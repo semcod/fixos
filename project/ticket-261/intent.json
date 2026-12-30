@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-261",
+  "summary": "close-dockuri-output-schemas",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-261/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/dockuri.json",
+    "tests/test_dockuri_manifest.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "53287abe46db128bda57927349dd9d7e8c543ec8",
+    "targetBranch": "main",
+    "outcome": "Close outputSchema contracts for all 6 operations in fixos/dockuri.json and add recursive closed-schema assertions in tests/test_dockuri_manifest.py.",
+    "nonGoals": [
+      "No edits to runtime fixos/*.py files.",
+      "No execution, import, merge, or acceptance authority granted."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add closed JSON Schema outputSchema entries for all 6 existing pure catalog operations in fixos/dockuri.json and verify recursive outputSchema closure in tests/test_dockuri_manifest.py.",
+      "components": [
+        {
+          "name": "fixos-dockuri-catalog",
+          "paths": [
+            "fixos/dockuri.json",
+            "tests/test_dockuri_manifest.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_dockuri_manifest.py' -v",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "project/ticket-261/README.md"
+      }
+    ]
+  }
+}
