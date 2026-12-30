@@ -1,0 +1,104 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-262",
+  "summary": "Detect cgroup memory throttling and disk-only swap in host anomalies",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-262/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/host_anomalies.py",
+    "tests/unit/test_host_anomalies.py",
+    "tests/unit/test_host_anomalies_process_only.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "f942d690ec44ad6b52d484f8a60103162a234e7a",
+    "targetBranch": "main",
+    "outcome": "Detect cgroup v2 memory throttling (high/max events while host RAM is free) and disk-only swap >=80% without zRAM in read-only fixos host anomalies, wired into scan_processes() for HostGuard.",
+    "nonGoals": [
+      "Modifying cgroup limits, swap configuration, or deleting files automatically.",
+      "Changing packaging, runtime dependencies, or HostGuard repository code."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add read-only, bounded scan_cgroup_memory_throttling() with helpers in fixos/diagnostics/host_anomalies.py and invoke it from scan_processes() when cgroup_root is supplied or proc == Path('/proc').",
+      "components": [
+        {
+          "name": "host-anomalies",
+          "paths": [
+            "fixos/diagnostics/host_anomalies.py",
+            "tests/unit/test_host_anomalies.py",
+            "tests/unit/test_host_anomalies_process_only.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-262 commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          ".venv/bin/python -m pytest tests/unit/test_host_anomalies.py tests/unit/test_host_anomalies_process_only.py -q"
+        ],
+        "evidence": "All unit tests pass confirming read-only, bounded, symlink-safe behavior."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          ".venv/bin/python -m pytest tests/unit/test_host_anomalies.py -q"
+        ],
+        "evidence": "Unit tests verify cgroup-memory-throttle detection for systemd and Docker scopes when host RAM >= 20% and suppression when scarce or unlimited."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          ".venv/bin/python -m pytest tests/unit/test_host_anomalies.py -q"
+        ],
+        "evidence": "Unit tests verify swap-without-zram emits only when disk swap >= 80%, host RAM >= 20%, and /dev/zram* is absent."
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          ".venv/bin/python -m pytest tests/unit/test_host_anomalies.py tests/unit/test_host_anomalies_process_only.py -q"
+        ],
+        "evidence": "Unit tests verify scan_processes() wiring with explicit cgroup_root keeps fake-proc tests isolated."
+      },
+      {
+        "criterion": "AC-05",
+        "commands": [
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Governance check exits 0 with 0 errors."
+      }
+    ]
+  }
+}
