@@ -393,3 +393,24 @@ def test_cleanup_tmp_removes_only_finished_pytest_runs(tmp_path):
 
     assert result.exit_code == 0
     assert sorted(path.name for path in base.iterdir()) == ["pytest-3", "pytest-4", "pytest-5"]
+
+
+_GARBAGE = "garbage-8aa5994f-aeba-46c4-88c3-8fbee6e74460"
+
+
+def test_scan_tmp_returns_interrupted_pytest_removals(tmp_path, monkeypatch):
+    base = tmp_path / "pytest-of-tom"
+    _pytest_run(base, 1, 0)
+    (base / _GARBAGE).mkdir()
+    (base / "garbage-notes").mkdir()
+
+    assert _names(tmp_path) == set()  # pytest may still be removing it
+    monkeypatch.setattr(space, "PYTEST_GARBAGE_SECONDS", 0)
+    assert _names(tmp_path) == {f"pytest-of-tom/{_GARBAGE}"}
+
+
+def test_scan_tmp_recognizes_a_large_finished_test_directory(tmp_path):
+    run = _pytest_run(tmp_path / "heyasa-pytest-1", 1, 48, files=2500)
+    os.utime(run.parent, (time.time() - 48 * 3600,) * 2)
+
+    assert _names(tmp_path) == {"heyasa-pytest-1"}

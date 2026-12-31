@@ -18,6 +18,7 @@ LAZY_COMMANDS: dict[str, tuple[str, str]] = {
     "dns": ("fixos.cli.dns_cmd", "dns"),
     "features": ("fixos.cli.features_cmd", "features"),
     "fix": ("fixos.cli.fix_cmd", "fix"),
+    "flow": ("fixos.cli.flow_cmd", "flow"),
     "history": ("fixos.cli.history_cmd", "history"),
     "jetbrains": ("fixos.cli.jetbrains_cmd", "jetbrains"),
     "llm": ("fixos.cli.provider_cmd", "llm_providers"),
