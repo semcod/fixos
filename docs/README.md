@@ -12,6 +12,8 @@ Ta dokumentacja dotyczy narzędzia do diagnostyki i naprawy systemu fixOS.
 - [Anomalie hosta poza zwykłym cache](information/host-anomalies.md) —
   `fixos anomalies`, pętle restartów usług, logi kontenerów, stare katalogi stanu
   i procesy zombie.
+- [Przepływy URI: dysk i pamięć](information/uri-flows.md) — `fixos flow`, przyczyna
+  zapełnienia dysku, `/tmp` lub RAM, plan i sprawdzone usunięcie.
 - [Duże pliki i decyzje bez LLM](information/storage-triage.md) — `fixos storage`,
   grupy, uzasadnienia i raporty JSON/CSV/HTML.
 - [Pierwsze kroki](getting-started.md) — instalacja, szybka analiza i bezpieczne
