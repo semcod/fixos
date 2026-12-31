@@ -3,19 +3,25 @@
   "schema": "wellmanifest.docs/document/v1",
   "id": "storage-triage",
   "kind": "information",
-  "version": 2,
+  "scope": "repository",
+  "version": 3,
   "title": "Diagnostyka dużych plików i decyzje bez LLM",
   "status": "proposed",
   "owner": "semcod/fixos",
   "created": "2026-11-04",
-  "updated": "2026-11-04",
-  "review_after": "2026-12-04",
-  "source_revision": "d039c49b4f290657bb7ddcab92bd7c9b30f28e85",
-  "affected_repositories": ["semcod/fixos"],
+  "updated": "2027-01-01",
+  "review_after": "2027-02-01",
+  "source_revision": "fc54d48e496c14bfec7a3cedccca6bc790bb315f",
+  "affected_repositories": [
+    "semcod/fixos"
+  ],
   "evidence": [
     "https://github.com/semcod/fixos/blob/cfeea5b8060082350c185b00e300641a46cc64b3/fixos/diagnostics/large_files.py",
     "https://github.com/semcod/fixos/blob/d039c49b4f290657bb7ddcab92bd7c9b30f28e85/tests/unit/test_large_file_triage.py",
-    "https://github.com/semcod/fixos/blob/d039c49b4f290657bb7ddcab92bd7c9b30f28e85/fixos/diagnostics/large_files.py"
+    "https://github.com/semcod/fixos/blob/d039c49b4f290657bb7ddcab92bd7c9b30f28e85/fixos/diagnostics/large_files.py",
+    "https://github.com/semcod/fixos/blob/fc54d48e496c14bfec7a3cedccca6bc790bb315f/fixos/uriflow.py",
+    "https://github.com/semcod/fixos/blob/fc54d48e496c14bfec7a3cedccca6bc790bb315f/fixos/diagnostics/storage_pressure.py",
+    "https://github.com/semcod/fixos/blob/fc54d48e496c14bfec7a3cedccca6bc790bb315f/fixos/diagnostics/memory_pressure.py"
   ]
 }
 ---
@@ -105,6 +111,82 @@ jest co najwyżej górną granicą przydzielonych bloków dla pojedynczego linku
 pliku do przeglądu. Nie jest obietnicą odzysku. Dla danych chronionych,
 magazynów zależnych i hardlinków nie sugeruje się takiego odzysku.
 
+### Cała analiza jednym poleceniem: `fixos flow`
+
+Przepływ wykonuje kolejno pomiar, znalezienie przyczyny i plan, a na życzenie także
+usunięcie i sprawdzenie wyniku. Działa bez LLM. Przepływ `storage` dotyczy dysku
+i katalogów tymczasowych, a `memory` tylko opisuje RAM i swap.
+
+Powód powstania: 31 grudnia 2026 na `/tmp` skończył się limit liczby plików (i-węzłów),
+choć miejsce było wolne, a przyczynę trzeba było ustalić ręcznie.
+
+```bash
+fixos flow list
+fixos flow run storage
+fixos flow run storage --set path=/tmp
+fixos flow run storage --apply
+fixos flow run memory
+```
+
+Bez `--apply` polecenie tylko pokazuje wynik. Z `--apply` pyta o zgodę na plan, który
+właśnie pokazało. `--json` zwraca cały przebieg, a `--set nazwa=wartość` ustawia parametr
+kroków, na przykład `max_seconds=600` dla dużego dysku.
+
+#### Kroki przepływu `storage`
+
+| Krok | Co robi |
+| --- | --- |
+| `observe` | Mierzy miejsce i liczbę plików, wskazuje bliższy limit i tempo wzrostu. |
+| `consumers` | Pokazuje największe katalogi, czas ostatniej zmiany i procesy, które ich używają. |
+| `classify` | Oddziela pozostałości po testach od danych, które musi ocenić człowiek. |
+| `plan` | Podaje dokładną listę usunięć i jej skrót. |
+| `apply` | Sprawdza każdy katalog ponownie i usuwa tylko niezmienione i nieużywane. |
+| `verify` | Mierzy jeszcze raz i porównuje z początkiem. |
+
+Katalog trafia do planu tylko wtedy, gdy spełnia wszystkie warunki: ma znaną nazwę
+katalogu testowego, należy do bieżącego użytkownika, jest dość stary i żaden widoczny
+proces go nie używa. fixOS sprawdza katalog roboczy, otwarte pliki, argumenty
+i zmienne środowiskowe procesów. Sam rozmiar ani wiek nie wystarcza.
+
+#### Pliki w pamięci
+
+`/tmp` bywa systemem plików w RAM. Te pliki zajmują pamięć, choć nie należą do żadnego
+procesu. Przepływ `memory` pokazuje je osobno i podaje polecenie, które je zbada.
+
+#### Własny przepływ
+
+```yaml
+flow:
+  id: tylko-tmp
+do:
+  - id: observe
+    uri: fixos://storage/observe
+    operation: storage_observe
+    kind: query
+    with: {path: /tmp}
+  - id: consumers
+    uri: fixos://storage/consumers
+    operation: storage_consumers
+    kind: query
+    after: observe
+```
+
+Plik uruchamia `fixos flow run tylko-tmp.uri.flow.yaml`. Krok może wskazać tylko operację
+z rejestru `fixos/poa_registry.py`, która ma wykonawcę w `fixos/uriflow.py`. Plik nie może
+zawierać poleceń. Pola `operation` i `kind` są w fixOS opcjonalne, ale wymaga ich `uri2flow`.
+
+Klient MCP może wywołać osobno każdy krok odczytu. Usuwania przez MCP nie ma.
+
+#### Ograniczenia przepływów
+
+- Usuwanie wymaga `/proc`, więc działa tylko w Linuksie. Gdzie indziej plan jest pusty.
+- Procesów innych użytkowników nie widać w całości. Dlatego plan obejmuje tylko
+  rozpoznane katalogi testowe bieżącego użytkownika.
+- Miejsca na dużym dysku przepływ nie zwalnia; podaje polecenia `fixos cleanup`
+  i `fixos run-scratch`.
+- `uri2flow` wczytuje i rozwija te pliki, ale pełna walidacja w `uri3` nie zna jeszcze
+  schematu `fixos`.
+
 <!-- docs:section limitations -->
 ## Ograniczenia
 
@@ -138,3 +220,4 @@ usuwaniem trzeba ponownie odczytać stan dokładnego celu.
 
 - Wersja 1: pierwotny zakres cfeea5b, ticket-125.
 - Wersja 2: ochrona kontekstu aliasów d039c49, aktualizacja dowodów i wydanie 2.3.0 w ticket-128. Liczby testów opisują sprawdzony commit aplikacyjny, nie dowodzą publikacji pakietu na PyPI.
+- Wersja 3: opis `fixos flow` (kod w ticket-270, opis w ticket-272).
