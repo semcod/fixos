@@ -453,7 +453,7 @@ CANONICAL_OPERATIONS: tuple[OperationSpec, ...] = (
         "fixos.report.storage-triage",
         "Large file & directory storage triage",
         "Inventory large files and directories with deterministic classification without LLM calls.",
-        ("cli:storage",),
+        ("cli:storage", "cli:dirs"),
     ),
     _cli_only_op(
         "diagnostics_scan",

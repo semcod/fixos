@@ -1,0 +1,89 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-268",
+  "summary": "Show which directories fill the disk",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-268/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/dirs_cmd.py",
+    "fixos/cli/main.py",
+    "fixos/diagnostics/directory_usage.py",
+    "fixos/diagnostics/service_scanner.py",
+    "tests/unit/test_directory_usage.py",
+    "fixos/poa_registry.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "a6d784d517dc4fe29c9467970978b032f25b39ad",
+    "targetBranch": "main",
+    "outcome": "fixos dirs shows the directories that fill a disk, also when they hold many small files, and names each part that it could not measure. The cleanup list shows each AI IDE under its own name.",
+    "nonGoals": [
+      "Deleting files or judging which data is unnecessary.",
+      "Changing fixos storage or its limits."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 6,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "A separate read-only command runs the system du for many small parts of the tree at low priority and with a time limit, and adds the results up.",
+      "components": [
+        {
+          "name": "disk-report",
+          "paths": [
+            "fixos/diagnostics/directory_usage.py",
+            "fixos/cli/dirs_cmd.py",
+            "fixos/cli/main.py",
+            "fixos/diagnostics/service_scanner.py",
+            "tests/unit/test_directory_usage.py",
+            "fixos/poa_registry.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-268 commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_directory_usage.py"
+        ],
+        "evidence": "The map finds many small files and names unfinished parts."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q tests/unit"
+        ],
+        "evidence": "The existing tests pass."
+      }
+    ]
+  }
+}
