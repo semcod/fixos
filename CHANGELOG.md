@@ -1,5 +1,61 @@
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-31
+
+### Added
+
+- Raport sprzętu: pole `gpu_stats` ze sterownikiem, VRAM, obciążeniem,
+  temperaturą i poborem mocy każdej karty, gdy zainstalowany jest opcjonalny
+  pakiet `fixgpu` (`ticket-263`).
+- `fixos orphans`: wykrywa osierocone sesje pulpitu, a z `--stop` kończy te
+  oznaczone jako bezpieczne (`ticket-216`).
+- `fixos storage --attribute-root`: zajętość głównego systemu plików według
+  właścicieli i plan czyszczenia; nic nie usuwa (`ticket-258`).
+- `fixos storage --verify-native`: weryfikacja binarki `fixos-native`, która
+  przyspiesza wyszukiwanie dużych plików (`ticket-199`, `ticket-203`).
+- `fixos cleanup --ai-sessions`: usuwanie starych sesji agentów AI na wyraźne
+  żądanie (`ticket-253`).
+- `fixos cleanup --include-data`: `--docker-volumes --yes` domyślnie pomija
+  wolumeny wyglądające na dane; ta opcja pozwala je usunąć (`ticket-230`).
+- `fixos cleanup --privileged`: `--free-gb` sięga po pule wymagające `sudo -n`,
+  gdy cel nie został osiągnięty (`ticket-221`).
+- `fixos auto`: `--preserve-ide`, `--triage-on-pressure` i
+  `--state-retention-on-pressure` (`ticket-226`, `ticket-201`, `ticket-203`).
+- `fixos watch --auto-remediate`: bezpieczne czyszczenie bez LLM przy
+  krytycznym alercie, domyślnie wyłączone (`ticket-203`).
+- `fixos anomalies`: dławienie pamięci cgroup, swap wyłącznie na dysku oraz
+  limit czasu i postęp pełnego skanu (`ticket-262`, `ticket-211`).
+- `fixos quick`: stan usług autonomii, pętle restartów i zużycie i-węzłów
+  `/tmp` (`ticket-207`, `ticket-210`, `ticket-257`).
+- `fixos ask`: opcjonalne dopasowanie poleceń przez ApiFit (`ticket-225`).
+
+### Changed
+
+- Swap, commit i PSI liczą się jako ryzyko zawieszenia, a `fixos auto` reaguje
+  na nie działaniami dla pamięci (`ticket-217`, `ticket-228`).
+- `fixos cleanup --tmp` usuwa zakończone przebiegi pytest pojedynczo, także gdy
+  ich katalog nadrzędny jest w użyciu (`ticket-257`).
+
+### Fixed
+
+- `fixos fix --dry-run` nie wykonuje już poleceń w sesji HITL (`ticket-249`,
+  `ticket-250`).
+- Stare obrazy Dockera są usuwane; wcześniej nazwy stref czasowych w datach
+  sprawiały, że żaden się nie kwalifikował (`ticket-240`).
+- `fixos cleanup --free-gb` ma ograniczony czas skanu i czyści to, co zdążył
+  sprawdzić (`ticket-227`, `ticket-243`, `ticket-246`).
+- `fixos quick` nie pyta o pogłębioną analizę w trybie nieinteraktywnym i nie
+  zawyża alertu commit (`ticket-245`, `ticket-231`).
+- Menu diagnozy nie jest puste, gdy nagłówki zaczynają się od emoji
+  (`ticket-239`).
+- `/run/credentials/*` nie jest zgłaszane jako awaria dysku, a port nasłuchujący
+  na IPv4 i IPv6 liczy się raz (`ticket-213`).
+
+### Security
+
+- Raporty maskują identyfikatory dysków LVM `by-id` i krótkie FAT `by-uuid`
+  (`ticket-256`).
+
 ## [2.8.0] - 2026-11-29
 
 ### Added
