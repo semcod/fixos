@@ -1,5 +1,35 @@
 ## [Unreleased]
 
+## [2.10.0] - 2027-01-01
+
+### Added
+
+- `fixos flow run storage`: pokazuje, co zapełnia dysk i `/tmp` oraz które procesy
+  tego używają. Z `--apply` usuwa po potwierdzeniu nieużywane pozostałości po testach
+  i mierzy ponownie (`ticket-270`).
+- `fixos flow run memory`: pokazuje, co zajmuje RAM i swap, także pliki trzymane
+  w pamięci; niczego nie zatrzymuje (`ticket-270`).
+- `fixos flow list` i własne pliki `*.uri.flow.yaml` złożone z operacji rejestru
+  URI. Kroki odczytu są dostępne także przez MCP (`ticket-270`).
+- `fixos dirs`: katalogi, które zajmują najwięcej miejsca, także te z wieloma
+  małymi plikami; tylko odczyt (`ticket-268`).
+- `fixos run-scratch`: pokazuje, a z `--apply` usuwa pozostałości po testach
+  z zakończonych przebiegów `wellman run` (`ticket-269`).
+
+### Changed
+
+- Ostrzeżenie `fixos quick` o limicie liczby plików wskazuje też
+  `fixos flow run storage` (`ticket-271`).
+
+### Fixed
+
+- `fixos cleanup --tmp` znajduje katalogi `garbage-*` po przerwanym usuwaniu
+  pytest oraz katalogi testowe mające ponad 2000 plików (`ticket-271`).
+- Skan Ollama odrzuca odpowiedzi pośrednika zamiast uznawać je za lokalne
+  modele (`ticket-266`).
+- Czyszczenie Dockera zachowuje obrazy, które inny kontener wymienia w swoim
+  poleceniu (`ticket-267`).
+
 ## [2.9.0] - 2026-12-31
 
 ### Added
