@@ -6,7 +6,6 @@ opcjonalną analizę pogłębioną.
 ```text
 CLI
 ├── quick ──> lokalny snapshot ──> historia trendu ──> wynik bez LLM
-├── flow ──> rejestr URI ──> pomiar ──> przyczyna ──> plan ──> [--apply] ──> sprawdzenie
 ├── cleanup ──> skaner usług ──> klasyfikacja ryzyka ──> plan/potwierdzenie
 ├── projects ──> artefakty + sieci Compose projektu ──> plan/potwierdzenie
 ├── scan ──> moduły diagnostyczne ──> raport tekstowy/JSON/YAML
@@ -57,10 +56,6 @@ hosty, adresy oraz tokeny.
 - HITL — każda zmiana wymaga decyzji użytkownika,
 - autonomous — ograniczoną liczbę samodzielnych akcji,
 - wspólny timeout z `fixos/utils/timeout.py`.
-
-`fixos/uriflow.py` wykonuje kroki z plików `fixos/flows/*.uri.flow.yaml`. Każdy krok
-jest operacją z rejestru `fixos/poa_registry.py`; krok zmieniający system wymaga
-`--apply` i potwierdzenia. Opis: [przepływy URI](information/uri-flows.md).
 
 `fixos/orchestrator/` modeluje zależności problemów, wykonanie i rollback.
 

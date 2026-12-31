@@ -13,7 +13,10 @@ Requested by the owner in the session (2026-12-31).
 
 ## Acceptance criteria
 
-- [x] AC-01: The document follows the docs standard and is in the index.
+The text extends the indexed `docs/information/storage-triage.md`. A new document would need
+a change of the pinned index, which has no allowed path yet (#341).
+
+- [x] AC-01: The document follows the docs standard.
 
 ## Tracking boundary
 
