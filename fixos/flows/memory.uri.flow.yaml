@@ -5,9 +5,15 @@ flow:
 do:
   - id: observe
     uri: fixos://memory/observe
+    operation: memory_observe
+    kind: query
   - id: consumers
     uri: fixos://memory/consumers
+    operation: memory_consumers
+    kind: query
     after: observe
   - id: advise
     uri: fixos://memory/advise
+    operation: memory_advise
+    kind: query
     after: consumers

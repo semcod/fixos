@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from fixos import uriflow
@@ -60,6 +61,13 @@ def test_builtin_flows_are_valid():
     ]
 
 
+def test_builtin_files_declare_what_uri2flow_requires():
+    folder = uriflow.resources.files("fixos").joinpath("flows")
+    for item in folder.iterdir():
+        for step in yaml.safe_load(item.read_text(encoding="utf-8"))["do"]:
+            assert step["operation"] and step["kind"] in ("query", "command")
+
+
 def test_steps_follow_each_other_by_default():
     parsed = uriflow.parse_flow(
         _document("fixos://storage/observe", {"fixos://memory/consumers": {"limit": 3}})
@@ -80,6 +88,8 @@ def test_steps_follow_each_other_by_default():
         _document({"uri": "fixos://storage/observe", "command": "rm"}),
         _document({"uri": "fixos://storage/observe", "with": {"unknown": 1}}),
         _document({"uri": "fixos://storage/observe", "with": []}),
+        _document({"uri": "fixos://storage/apply", "kind": "query"}),
+        _document({"uri": "fixos://storage/observe", "operation": "storage_plan"}),
         _document({"uri": "fixos://storage/observe", "after": "later"}),
         _document({"uri": "fixos://storage/observe", "if": "__import__('os')"}),
         _document({"uri": "fixos://storage/observe", "if": "missing.count > 0"}),

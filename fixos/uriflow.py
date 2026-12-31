@@ -104,13 +104,16 @@ def _parse_step(raw: Any, position: int, earlier: list[FlowStep]) -> FlowStep:
         raw = {"uri": uri, "with": params}
     if not isinstance(raw, dict) or "uri" not in raw:
         raise FlowError(f"Krok {position} nie ma adresu URI.")
-    unknown = set(raw) - {"id", "uri", "with", "after", "if"}
+    unknown = set(raw) - {"id", "uri", "operation", "kind", "with", "after", "if"}
     if unknown:
         raise FlowError(f"Krok {position} ma nieznane pola: {', '.join(sorted(map(str, unknown)))}.")
 
     spec = next((op for op in CANONICAL_OPERATIONS if op.process_uri == raw["uri"]), None)
     if spec is None or spec.process_uri not in HANDLERS:
         raise FlowError(f"Krok {position}: rejestr nie ma wykonawcy dla {raw['uri']}.")
+    kind = "command" if spec.effect == "mutating" else "query"
+    if raw.get("kind", kind) != kind or raw.get("operation", spec.operation_id) != spec.operation_id:
+        raise FlowError(f"Krok {position}: „kind” lub „operation” nie zgadza się z rejestrem ({kind}).")
     known = [step.id for step in earlier]
     step_id = raw.get("id") or spec.operation_id
     if not isinstance(step_id, str) or not _STEP_ID.fullmatch(step_id) or step_id in known:

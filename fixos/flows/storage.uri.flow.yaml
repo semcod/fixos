@@ -5,20 +5,32 @@ flow:
 do:
   - id: observe
     uri: fixos://storage/observe
+    operation: storage_observe
+    kind: query
   - id: consumers
     uri: fixos://storage/consumers
+    operation: storage_consumers
+    kind: query
     after: observe
   - id: classify
     uri: fixos://storage/classify
+    operation: storage_classify
+    kind: query
     after: consumers
   - id: plan
     uri: fixos://storage/plan
+    operation: storage_plan
+    kind: query
     after: classify
   - id: apply
     uri: fixos://storage/apply
+    operation: storage_apply
+    kind: command
     after: plan
     if: plan.count > 0
   - id: verify
     uri: fixos://storage/verify
+    operation: storage_verify
+    kind: query
     after: apply
     if: apply.removed > 0
