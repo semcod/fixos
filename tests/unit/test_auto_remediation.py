@@ -112,7 +112,8 @@ def test_cleanup_docker_builder_runs_dangling_and_retained_prunes(monkeypatch) -
 
     def fake_run(cmd, **_kwargs):
         seen.append(list(cmd))
-        return SimpleNamespace(returncode=0, stdout="Total reclaimed space: 1GB\n")
+        stdout = "" if cmd[:2] == ["docker", "ps"] else "Total reclaimed space: 1GB\n"
+        return SimpleNamespace(returncode=0, stdout=stdout)
 
     monkeypatch.setattr(auto.subprocess, "run", fake_run)
     auto.cleanup_docker_builder(dry_run=False, yes=True)

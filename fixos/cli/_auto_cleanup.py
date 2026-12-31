@@ -10,6 +10,8 @@ from pathlib import Path
 
 import click
 
+from fixos.diagnostics.docker_image_refs import ImageRefsUnknown, image_prune_args
+
 # Keep installations, local repositories, model weights and application state out.
 _CACHE_PATHS = (
     ".npm/_npx",
@@ -410,11 +412,21 @@ def cleanup_docker_builder(*, dry_run: bool, yes: bool) -> None:
     ):
         return
     try:
-        img_res = subprocess.run(
-            dangling_images_cmd, capture_output=True, text=True, check=False, timeout=30
-        )
-        if img_res.returncode == 0 and (img_res.stdout or "").strip():
-            click.echo(img_res.stdout.strip().splitlines()[-1])
+        try:
+            image_args, _ = image_prune_args(timeout=30)
+        except ImageRefsUnknown as exc:
+            click.echo(f"Docker images: pominięto ({exc}).")
+            image_args = []
+        if image_args:
+            img_res = subprocess.run(
+                ["docker", *image_args],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            if img_res.returncode == 0 and (img_res.stdout or "").strip():
+                click.echo(img_res.stdout.strip().splitlines()[-1])
         cleanup_ephemeral_docker_images(dry_run=False, yes=True, timeout=30)
         subprocess.run(
             dangling_builder_cmd, capture_output=True, text=True, check=False, timeout=30

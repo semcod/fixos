@@ -31,6 +31,7 @@ from fixos.constants import (
     PROJECT_SCAN_STALE_DAYS,
 )
 from fixos.diagnostics.ai_sessions import DEFAULT_AI_SESSIONS_RETENTION_DAYS
+from fixos.diagnostics.docker_image_refs import ImageRefsUnknown, image_prune_args
 
 _JOURNAL_DEFAULT_SIZE = "500M"
 _IMAGE_SUFFIXES = {".qcow2", ".img", ".iso", ".raw"}
@@ -1517,11 +1518,18 @@ def _cleanup_docker_buildcache(
     for index in selected:
         target = targets[index]
         label = candidates[index]["description"]
+        command = target["command"]
         try:
-            result = _run_cmd(target["command"], timeout=3600)
+            if target["kind"] == "dangling-images":
+                args, _ = image_prune_args()
+                if not args:
+                    click.echo(f"  {label}: zachowano obrazy, które podaje kontener")
+                    continue
+                command = ["docker", *args]
+            result = _run_cmd(command, timeout=3600)
             ok = result.returncode == 0
             output = (result.stdout or result.stderr or "").strip()
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except (OSError, subprocess.TimeoutExpired, ImageRefsUnknown) as exc:
             ok, output = False, str(exc)
         if ok:
             tail = output.splitlines()
