@@ -522,7 +522,8 @@ class ServiceDataScanner:
                         or self._is_incomplete_or_error(info)
                     ):
                         results.append(info)
-        if len(results) > 1:
+        # Each AI IDE root is a different program. One sum under one name misleads.
+        if len(results) > 1 and service_type != ServiceType.AI_IDE_STATE:
             return self._merge_by_risk(results)
         return results
 
