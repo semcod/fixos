@@ -368,11 +368,21 @@ class ServiceCleaner:
         dt = datetime.fromisoformat(f"{match.group('head')}.{frac}{tz}")
         return dt.astimezone(timezone.utc)
 
+    _OLLAMA_PROXY_HEADERS = ("x-oqllm-route", "x-uribus-trace-id")
+
     @staticmethod
     def _ollama_api_get(path: str) -> dict[str, Any]:
         url = f"{ServiceCleaner._ollama_base_url()}{path}"
         request = urllib.request.Request(url, method="GET")
         with urllib.request.urlopen(request, timeout=10) as response:
+            headers = getattr(response, "headers", None)
+            if headers is not None:
+                for name in ServiceCleaner._OLLAMA_PROXY_HEADERS:
+                    if headers.get(name):
+                        raise ValueError(
+                            f"Ollama endpoint {url} responded via routing proxy header "
+                            f"'{name}'; refusing to treat proxied models as local disk usage"
+                        )
             return json.loads(response.read().decode("utf-8"))
 
     @staticmethod

@@ -254,5 +254,9 @@ This file indexes governance tickets without taking ownership of
 | **ticket-259** | [`README.md`](./ticket-259/README.md) | - | - | - | - | - |
 | **ticket-260** | [`README.md`](./ticket-260/README.md) | - | - | - | - | - |
 | **ticket-261** | [`README.md`](./ticket-261/README.md) | - | - | - | - | - |
-| **ticket-262** | [`README.md`](./ticket-262/README.md) | - | - | - | - | - |
+| **ticket-262** | [`README.md`](./ticket-262/README.md) | - | - |  [`ai-antigravity.md`](./ticket-262/ai-antigravity.md) | - | - |
+| **ticket-263** | [`README.md`](./ticket-263/README.md) | - | - | - | - | - |
+| **ticket-264** | [`README.md`](./ticket-264/README.md) | - | - | - | - | - |
+| **ticket-265** | [`README.md`](./ticket-265/README.md) | - | - | - | - | - |
+| **ticket-266** | [`README.md`](./ticket-266/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->
