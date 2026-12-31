@@ -58,17 +58,24 @@ def test_parts_without_time_are_named(tree):
     assert _rows(report)[str(tree / "work")]["at_least"]
 
 
-def test_a_stopped_du_keeps_its_finished_directories(tree, monkeypatch, tmp_path):
+def test_a_stopped_du_keeps_its_finished_directories(tree, monkeypatch):
     part = tree / "work" / "project"
-    slow = tmp_path / "bin"
-    slow.mkdir()
-    script = slow / "du"
-    script.write_text(
-        f"#!/bin/sh\nprintf '100\\t{part}/a/b\\n150\\t{part}/a\\n50\\t{part}/c\\n9'\nexec sleep 20\n"
-    )
-    script.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{slow}:/usr/bin:/bin")
-    sizes, status = usage._du(part, 2, usage.time.monotonic() + 1)
+    killed = []
+
+    class StoppedDu:
+        def __init__(self, argv, **_kwargs):
+            assert argv[-7:] == ["du", "-x", "-k", "-d", "2", "--", str(part)]
+
+        def communicate(self, timeout=None):
+            if not killed:
+                raise usage.subprocess.TimeoutExpired("du", timeout)
+            return f"100\t{part}/a/b\n150\t{part}/a\n50\t{part}/c\n9".encode(), None
+
+        def kill(self):
+            killed.append(True)
+
+    monkeypatch.setattr(usage.subprocess, "Popen", StoppedDu)
+    sizes, status = usage._du(part, 2, usage.time.monotonic() + 60)
     assert status == "timed-out"
     assert sizes[part] == 200 * KB
 
