@@ -703,6 +703,12 @@ def task_execute(
             receipts_dir=receipts_dir,
             grants_dir=grants_dir,
         )
+    if operation["canonical_effect"] == "read":
+        from fixos.uriflow import HANDLERS, call_operation
+
+        if canonical_uri in HANDLERS:
+            result = call_operation(canonical_uri, params)
+            return {"operation_id": canonical_uri, "effect": "read", **result}
     raise ValueError("OPERATION_UNAVAILABLE")
 
 
