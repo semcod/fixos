@@ -1,0 +1,83 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-271",
+  "summary": "Find interrupted pytest removals and large test directories in /tmp",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-271/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_space.py",
+    "fixos/diagnostics/quick_snapshot.py",
+    "tests/unit/test_cleanup_tmp.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "75490c67a83d1c1e9ffc97f639641b181034a3c7",
+    "targetBranch": "main",
+    "outcome": "fixos cleanup --tmp lists directories that pytest renamed for removal but did not remove, and finished test directories with many files.",
+    "nonGoals": [
+      "Removing anything without the existing preview and confirmation.",
+      "Changing the age limits of other files in /tmp."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "The existing scan also reads garbage-<uuid> directories by their rename time and walks test directories up to 200,000 entries before it gives up.",
+      "components": [
+        {
+          "name": "tmp-scan",
+          "paths": [
+            "fixos/cli/_cleanup_space.py",
+            "fixos/diagnostics/quick_snapshot.py",
+            "tests/unit/test_cleanup_tmp.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-271 commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_cleanup_tmp.py"
+        ],
+        "evidence": "Interrupted removals and large finished test directories are listed; fresh ones are kept."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q"
+        ],
+        "evidence": "The existing tests pass."
+      }
+    ]
+  }
+}
