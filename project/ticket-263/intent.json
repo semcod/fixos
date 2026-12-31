@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-263",
+  "summary": "Add optional fixgpu statistics to hardware diagnostics",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-263/**",
+    "fixos/diagnostics/checks/gpu.py",
+    "fixos/diagnostics/checks/hardware.py",
+    "tests/unit/test_gpu_stats.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "c1ca900ff8021efcc3e8d67a93875b112c252019",
+    "outcome": "With fixgpu installed, the hardware report also shows driver, VRAM, load and temperature for each GPU. Without it the report is unchanged.",
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Making fixgpu a dependency.",
+      "Replacing gpu_info or drm_drivers."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add an optional gpu_stats field. gpu_info and drm_drivers stay, because lspci names AMD and Intel cards and the DRM listing shows connectors, and fixgpu reports neither.",
+      "components": [
+        {
+          "name": "hardware-diagnostics",
+          "paths": [
+            "fixos/diagnostics/checks/gpu.py",
+            "fixos/diagnostics/checks/hardware.py",
+            "tests/unit/test_gpu_stats.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert the commit; no stored state changes.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_gpu_stats.py",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "A test compares the whole report with and without fixgpu."
+      }
+    ]
+  }
+}

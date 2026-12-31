@@ -4,11 +4,14 @@ Checks laptop/desktop hardware: ACPI, camera, touchpad, DMI.
 """
 
 from typing import Any
+
 from ._shared import _cmd
+from .gpu import gpu_stats
 
 
 def diagnose_hardware() -> dict[str, Any]:
     """Diagnostyka sprzętu laptopa/desktopa (ACPI, kamera, touchpad, DMI)."""
+    stats = gpu_stats()
     return {
         # Identyfikacja
         "dmi_product": _cmd("cat /sys/class/dmi/id/product_name 2>/dev/null"),
@@ -22,6 +25,7 @@ def diagnose_hardware() -> dict[str, Any]:
         # Grafika
         "gpu_info": _cmd("lspci -nn 2>/dev/null | grep -iE '(vga|3d|display)'"),
         "drm_drivers": _cmd("ls /sys/class/drm/ 2>/dev/null"),
+        **({"gpu_stats": stats} if stats else {}),
         "wayland_display": _cmd("echo $WAYLAND_DISPLAY $XDG_SESSION_TYPE 2>/dev/null"),
         # Touchpad / Input
         "input_devices": _cmd(
