@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from fixos.diagnostics.docker_image_refs import ImageRefsUnknown, image_prune_args
+
 DEFAULT_FREE_TARGET_GB = 10.0
 DEFAULT_RELEASE_CACHE_MIN_DAYS = 7.0
 DEFAULT_DOCKER_IMAGE_MIN_DAYS = 14.0
@@ -188,9 +190,14 @@ def _docker_used_image_refs(timeout: int) -> tuple[set[str], set[str]] | None:
 
 def docker_prune_dangling(timeout: int = DOCKER_CALL_TIMEOUT_SECONDS) -> TierResult:
     """Prune dangling images, dangling build cache, and old build cache (no volumes)."""
-    ok, out = docker_call(["image", "prune", "-f"], timeout)
-    if not ok:
-        return TierResult("docker-dangling", attempted=False, skipped_reason=out)
+    try:
+        args, kept = image_prune_args(timeout=timeout)
+    except ImageRefsUnknown as exc:
+        return TierResult("docker-dangling", attempted=False, skipped_reason=str(exc))
+    if args:
+        ok, out = docker_call(args, timeout)
+        if not ok and not kept:
+            return TierResult("docker-dangling", attempted=False, skipped_reason=out)
     docker_call(["builder", "prune", "-f"], timeout)
     ok_cache, out_cache = docker_call(
         ["builder", "prune", "-f", "--filter", "until=168h"], timeout

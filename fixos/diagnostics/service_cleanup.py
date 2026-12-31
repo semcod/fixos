@@ -20,6 +20,7 @@ from typing import Any
 from ..constants import (
     DEFAULT_COMMAND_TIMEOUT,
 )
+from .docker_image_refs import ImageRefsUnknown, image_prune_args
 
 PRUNE_UNREFERENCED = "prune-unreferenced"
 # `poetry cache clear --all pypi` exits 0 even when no cache has that name, so
@@ -631,6 +632,29 @@ class ServiceCleaner:
         cache = float((rows.get("Build Cache") or {}).get("size_gb", 0.0))
         return round(images + cache, 3)
 
+    @staticmethod
+    def _keep_named_images(
+        result: dict[str, Any], until_hours: int | None = None
+    ) -> str | None:
+        """Return the command without images that a container names, or None if unknown."""
+        command = str(result["command"])
+        try:
+            args, kept = image_prune_args(all_unused=True, until_hours=until_hours)
+        except ImageRefsUnknown as exc:
+            message = f"Nie wiadomo, których obrazów używają kontenery: {exc}"
+            if result["dry_run"]:
+                result["note"] = message
+                return command
+            result["error"] = message
+            return None
+        if kept:
+            # A refused image must not stop the build cache cleanup.
+            builder = command.split(" && ", 1)[1]
+            command = f"{shlex.join(['docker', *args])}; {builder}" if args else builder
+            result["command"] = command
+            result["kept_named_images"] = kept
+        return command
+
     def _attach_orphan_network_cleanup(
         self,
         result: dict[str, Any],
@@ -723,6 +747,10 @@ class ServiceCleaner:
 
         estimated_gb = round(images_reclaimable + build_cache_reclaimable, 3)
         result["estimated_max_gb"] = estimated_gb
+
+        command = self._keep_named_images(result)
+        if command is None:
+            return result
 
         if dry_run:
             result["success"] = True
@@ -915,6 +943,10 @@ class ServiceCleaner:
                 )
         except Exception:  # noqa: BLE001, S110 - probe is best-effort; caller treats a miss as absent data
             pass
+
+        command = self._keep_named_images(result, hours)
+        if command is None:
+            return result
 
         if dry_run:
             result["success"] = True

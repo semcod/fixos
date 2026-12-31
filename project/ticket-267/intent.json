@@ -1,0 +1,101 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-267",
+  "summary": "Keep Docker images that a container names in its command",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-267/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_auto_cleanup.py",
+    "fixos/cli/_cleanup_free_target.py",
+    "fixos/diagnostics/docker_image_refs.py",
+    "fixos/diagnostics/service_cleanup.py",
+    "tests/unit/test_cleanup_free_target.py",
+    "tests/unit/test_docker_image_refs.py",
+    "tests/unit/test_service_cleanup.py",
+    "fixos/cli/_cleanup_space.py",
+    "tests/unit/test_auto_remediation.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "a6d784d517dc4fe29c9467970978b032f25b39ad",
+    "targetBranch": "main",
+    "outcome": "Docker image cleanup keeps an image that a container names in its command, entrypoint or environment, and removes no image when these references cannot be read.",
+    "nonGoals": [
+      "Removing images by a new rule or freeing more space.",
+      "Changing the cleanup of volumes, containers, networks or build cache."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 8,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "One helper returns the Docker arguments for an image prune. It returns the usual prune, or a list of images without force when a container names an unused image. All prune callers use it.",
+      "components": [
+        {
+          "name": "docker-cleanup",
+          "paths": [
+            "fixos/diagnostics/docker_image_refs.py",
+            "fixos/diagnostics/service_cleanup.py",
+            "fixos/cli/_auto_cleanup.py",
+            "fixos/cli/_cleanup_free_target.py",
+            "fixos/cli/_cleanup_space.py",
+            "tests/unit/test_docker_image_refs.py",
+            "tests/unit/test_service_cleanup.py",
+            "tests/unit/test_auto_remediation.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-267 commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_docker_image_refs.py"
+        ],
+        "evidence": "Each caller keeps the named image and removes the other unused images."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q tests/unit/test_docker_image_refs.py -k 'unknown or callers or service'"
+        ],
+        "evidence": "No image is removed when Docker does not return the references."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "pytest -q tests/unit"
+        ],
+        "evidence": "The existing cleanup tests pass."
+      }
+    ]
+  }
+}

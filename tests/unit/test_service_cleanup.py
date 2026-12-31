@@ -5,8 +5,17 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 from fixos.diagnostics.service_cleanup import ServiceCleaner
 from fixos.diagnostics.service_scanner import ServiceDataInfo, ServiceType
+
+
+@pytest.fixture(autouse=True)
+def _no_named_images(monkeypatch):
+    monkeypatch.setattr(
+        "fixos.diagnostics.service_cleanup.image_prune_args", lambda **_: (["image", "prune"], [])
+    )
 
 
 def _home_path(*parts: str) -> str:
