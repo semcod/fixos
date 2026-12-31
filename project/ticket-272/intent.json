@@ -20,5 +20,53 @@
   "stacks": [],
   "dependsOn": [],
   "conflictsWith": [],
-  "integrationTicket": null
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "75490c67a83d1c1e9ffc97f639641b181034a3c7",
+    "targetBranch": "main",
+    "outcome": "The storage document describes fixos flow, its safety conditions and its limits.",
+    "nonGoals": [
+      "Changing the pinned documentation index (#341).",
+      "Changing code."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Extend the indexed storage document instead of adding a document that needs an index change.",
+      "components": [
+        {
+          "name": "storage-docs",
+          "paths": [
+            "docs/information/storage-triage.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-272 commits."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh --actor ci --base origin/main --head HEAD"
+        ],
+        "evidence": "The gate passes and the documentation check reports only the finding of #341."
+      }
+    ]
+  }
 }
