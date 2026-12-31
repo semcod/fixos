@@ -1,0 +1,89 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-269",
+  "summary": "Remove test leftovers of finished wellman runs",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-269/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/main.py",
+    "fixos/cli/run_scratch_cmd.py",
+    "fixos/diagnostics/run_scratch.py",
+    "fixos/poa_registry.py",
+    "tests/unit/test_directory_usage.py",
+    "tests/unit/test_run_scratch.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "454ab2379532622ae9a2aa969e9e1d99548dda5c",
+    "targetBranch": "main",
+    "outcome": "fixos run-scratch lists test leftovers of old, finished wellman runs and removes them only on request.",
+    "nonGoals": [
+      "Removing run records, tool caches, unfinished runs or directories without a known test name.",
+      "Running the cleanup automatically."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 6,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "A separate command reads each run record, accepts only known test directory names and checks every directory again before it removes it.",
+      "components": [
+        {
+          "name": "run-scratch-cleanup",
+          "paths": [
+            "fixos/diagnostics/run_scratch.py",
+            "fixos/cli/run_scratch_cmd.py",
+            "fixos/cli/main.py",
+            "fixos/poa_registry.py",
+            "tests/unit/test_run_scratch.py",
+            "tests/unit/test_directory_usage.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-269 commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_run_scratch.py"
+        ],
+        "evidence": "Only known test directories of old, finished runs are listed and removed."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q"
+        ],
+        "evidence": "The existing tests pass."
+      }
+    ]
+  }
+}

@@ -643,6 +643,11 @@ NON_EXPOSED_CAPABILITIES: tuple[NonExposedCapability, ...] = (
         "Interactive multi-flag service cleanup command; MCP exposes bounded fixos://cleanup/auto instead.",
     ),
     NonExposedCapability(
+        "cli:run-scratch",
+        "hitl_mutation",
+        "Lists test leftovers of finished runs; removal needs an explicit --apply from a person.",
+    ),
+    NonExposedCapability(
         "cli:config",
         "command_group",
         "Click command group container; safe read subcommands are registered individually.",

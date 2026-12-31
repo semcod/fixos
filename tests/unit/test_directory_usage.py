@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 
 import pytest
@@ -13,9 +12,7 @@ from fixos.cli.main import cli
 from fixos.diagnostics import directory_usage as usage
 from fixos.diagnostics import service_scanner as scanner
 
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32" or not shutil.which("du"), reason="needs du"
-)
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs du")
 KB = 1024
 
 
