@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from fixos.diagnostics import memory_pressure as memory
@@ -47,7 +49,20 @@ def test_files_in_memory_lead_to_the_storage_flow(monkeypatch):
     assert memory.advise({}, {"fixos://memory/observe": observed})["count"] == 1
 
 
-def test_programs_are_grouped_and_limited():
+def test_programs_are_grouped_and_limited(monkeypatch):
+    def process(pid, name, rss):
+        info = {"name": name, "memory_info": rss and SimpleNamespace(rss=rss)}
+        return SimpleNamespace(pid=pid, info=info)
+
+    processes = [
+        process(1, "small", 5), process(2, "web", 40), process(3, "web", 30),
+        process(4, "swapped", 10), process(5, "hidden", None),
+    ]
+    monkeypatch.setattr(memory.psutil, "process_iter", lambda _fields: processes)
+    monkeypatch.setattr(memory, "read_process_vmswap_bytes", lambda pid: 90 if pid == 4 else 0)
+
     result = memory.consumers({"limit": 2}, {})
-    totals = [p["ram_bytes"] + p["swap_bytes"] for p in result["programs"]]
-    assert len(totals) == 2 and totals == sorted(totals, reverse=True)
+    assert result["count"] == 3
+    assert [(p["name"], p["processes"], p["ram_bytes"], p["swap_bytes"]) for p in result["programs"]] == [
+        ("swapped", 1, 10, 90), ("web", 2, 70, 0),
+    ]
