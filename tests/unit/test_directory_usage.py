@@ -44,7 +44,8 @@ def test_many_small_files_are_found_and_parents_do_not_repeat_them(tree):
     assert set(rows) == {str(work), str(project / "cache" / "deep"), str(work / "other")}
     assert rows[str(project / "cache" / "deep")]["allocated_bytes"] >= 400 * KB
     assert rows[str(work)]["allocated_bytes"] >= 800 * KB
-    assert report["measured_bytes"] == rows[str(work)]["allocated_bytes"]
+    link = (tree / "link").lstat().st_blocks * 512  # A long target can need its own block.
+    assert report["measured_bytes"] == rows[str(work)]["allocated_bytes"] + link
     assert report["status"] == "complete" and report["incomplete"] == []
     assert not any(row["at_least"] for row in rows.values())
 
