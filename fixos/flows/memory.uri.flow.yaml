@@ -1,0 +1,13 @@
+flow:
+  id: memory
+  description: Co zajmuje RAM i swap, także pliki w pamięci, oraz co można zrobić. Tylko odczyt.
+
+do:
+  - id: observe
+    uri: fixos://memory/observe
+  - id: consumers
+    uri: fixos://memory/consumers
+    after: observe
+  - id: advise
+    uri: fixos://memory/advise
+    after: consumers

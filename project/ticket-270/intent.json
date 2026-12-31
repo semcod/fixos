@@ -1,0 +1,114 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-270",
+  "summary": "Run storage and memory analysis as URI flows",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-270/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/flow_cmd.py",
+    "fixos/cli/main.py",
+    "fixos/diagnostics/memory_pressure.py",
+    "fixos/diagnostics/storage_pressure.py",
+    "fixos/flows/**",
+    "fixos/mcp_server.py",
+    "fixos/poa_registry.py",
+    "fixos/uriflow.py",
+    "tests/unit/test_memory_pressure.py",
+    "tests/unit/test_storage_pressure.py",
+    "tests/unit/test_uriflow.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "75490c67a83d1c1e9ffc97f639641b181034a3c7",
+    "targetBranch": "main",
+    "outcome": "fixos flow run storage and fixos flow run memory measure the pressure, name its cause and the processes involved, plan safe removals, and apply and verify them only on request.",
+    "nonGoals": [
+      "Stopping processes or removing data that is not a recognized finished test leftover.",
+      "Running a mutating step automatically or through MCP.",
+      "Replacing fixos auto or fixos cleanup."
+    ],
+    "complexity": "L",
+    "estimatedMinutes": 120,
+    "budgets": {
+      "maxImplementationFiles": 12,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "The existing POA registry stays the only catalog. A small engine runs compact uri2flow files whose steps are registered operations; mutating steps need --apply, a confirmation and the plan of the same run.",
+      "components": [
+        {
+          "name": "uri-flow-engine",
+          "paths": [
+            "fixos/uriflow.py",
+            "fixos/flows/**",
+            "fixos/cli/flow_cmd.py",
+            "fixos/cli/main.py",
+            "fixos/poa_registry.py",
+            "fixos/mcp_server.py",
+            "tests/unit/test_uriflow.py"
+          ]
+        },
+        {
+          "name": "pressure-operations",
+          "paths": [
+            "fixos/diagnostics/storage_pressure.py",
+            "fixos/diagnostics/memory_pressure.py",
+            "tests/unit/test_storage_pressure.py",
+            "tests/unit/test_memory_pressure.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "New command group fixos flow (list, run) and eight read-only MCP operations fixos://storage/* and fixos://memory/*."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-270 commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/unit/test_uriflow.py"
+        ],
+        "evidence": "Flows accept only registered operations; a mutating step needs --apply and a confirmation."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q tests/unit/test_storage_pressure.py tests/unit/test_memory_pressure.py"
+        ],
+        "evidence": "The cause is named, and only unchanged, unused test leftovers are removed."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "pytest -q"
+        ],
+        "evidence": "The existing tests pass."
+      }
+    ]
+  }
+}

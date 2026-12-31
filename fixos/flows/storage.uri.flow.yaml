@@ -1,0 +1,24 @@
+flow:
+  id: storage
+  description: Co zapełnia dysk lub /tmp, co jest porzucone i co można bezpiecznie usunąć.
+
+do:
+  - id: observe
+    uri: fixos://storage/observe
+  - id: consumers
+    uri: fixos://storage/consumers
+    after: observe
+  - id: classify
+    uri: fixos://storage/classify
+    after: consumers
+  - id: plan
+    uri: fixos://storage/plan
+    after: classify
+  - id: apply
+    uri: fixos://storage/apply
+    after: plan
+    if: plan.count > 0
+  - id: verify
+    uri: fixos://storage/verify
+    after: apply
+    if: apply.removed > 0
