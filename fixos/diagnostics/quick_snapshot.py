@@ -999,7 +999,8 @@ def _alerts(
         if row["percent"] < thresholds.get("inode_usage_warning", 75):
             continue
         hint = (
-            " Podgląd czyszczenia: fixos cleanup --tmp --list"
+            " Podgląd czyszczenia: fixos cleanup --tmp --list."
+            " Przyczyna: fixos flow run storage"
             if row["path"] == tempfile.gettempdir()
             else ""
         )

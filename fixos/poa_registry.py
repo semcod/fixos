@@ -161,6 +161,39 @@ def _cli_only_op(
     )
 
 
+_PATH: dict[str, Any] = {"type": "string", "minLength": 1, "maxLength": 4096}
+_LIMIT: dict[str, Any] = {"type": "integer", "minimum": 1, "maximum": 100, "default": 10}
+_CONSUMER_INPUTS: dict[str, Any] = {
+    "path": _PATH,
+    "limit": _LIMIT,
+    "max_seconds": {"type": "number", "minimum": 1, "maximum": 3600, "default": 45},
+}
+
+
+def _flow_op(
+    operation_id: str,
+    title: str,
+    properties: Mapping[str, Any],
+    *,
+    capability_refs: tuple[str, ...] = (),
+) -> OperationSpec:
+    """A read-only flow step that MCP clients can also call alone."""
+    area, _, name = operation_id.partition("_")
+    return OperationSpec(
+        operation_id=operation_id,
+        process_uri=f"fixos://{area}/{name}",
+        resource_type=f"fixos.{area}.{name}",
+        title=title,
+        description=f"{title}. Read-only.",
+        effect="read",
+        input_schema={"type": "object", "properties": dict(properties), "additionalProperties": False},
+        output_schema=_GENERIC_RESULT_OUTPUT_SCHEMA,
+        mcp_tool_name=f"fixos_{operation_id}",
+        mcp_exposed=True,
+        capability_refs=capability_refs or (f"internal:{operation_id}",),
+    )
+
+
 CANONICAL_OPERATIONS: tuple[OperationSpec, ...] = (
     # --- Enrolled MCP domain operations (indices 0..3 for consumer compatibility) ---
     OperationSpec(
@@ -297,6 +330,43 @@ CANONICAL_OPERATIONS: tuple[OperationSpec, ...] = (
             "additionalProperties": True,
         },
     ),
+    # --- URI flow steps (fixos.uriflow); each one is also a separate operation ---
+    _flow_op(
+        "storage_observe",
+        "Measure bytes, file counts and growth of the main filesystems",
+        {"path": _PATH, "sample_seconds": {"type": "number", "minimum": 0, "maximum": 30, "default": 2}},
+        capability_refs=("cli:flow run",),
+    ),
+    _flow_op(
+        "storage_consumers",
+        "Show which directories use the limiting resource and which processes use them",
+        _CONSUMER_INPUTS,
+    ),
+    _flow_op(
+        "storage_classify",
+        "Separate finished test leftovers from data that only a person can judge",
+        _CONSUMER_INPUTS,
+    ),
+    _flow_op("storage_plan", "List the exact removals bound to a plan hash", _CONSUMER_INPUTS),
+    OperationSpec(
+        operation_id="storage_apply",
+        process_uri="fixos://storage/apply",
+        resource_type="fixos.storage.apply",
+        title="Remove the planned test leftovers",
+        description="Check every planned directory again and remove only unchanged, unused ones.",
+        effect="mutating",
+        input_schema=_EMPTY_OBJECT_SCHEMA,
+        output_schema=_GENERIC_RESULT_OUTPUT_SCHEMA,
+        available=False,
+        availability_reason="Runs only inside `fixos flow run storage --apply` after the plan of the same run",
+        capability_refs=("internal:storage_apply",),
+        destructive_hint=True,
+        idempotent_hint=False,
+    ),
+    _flow_op("storage_verify", "Measure the main filesystems again", {}),
+    _flow_op("memory_observe", "Measure RAM, swap, memory pressure and files kept in memory", {}),
+    _flow_op("memory_consumers", "Rank programs by RAM plus swap", {"limit": _LIMIT}),
+    _flow_op("memory_advise", "Name the next safe step for each cause of memory use", {}),
     # --- MCP gateway control operations (wellmanifest/mcp) ---
     OperationSpec(
         operation_id="mcp_registry_search",
@@ -691,6 +761,16 @@ NON_EXPOSED_CAPABILITIES: tuple[NonExposedCapability, ...] = (
         "cli:fix",
         "hitl_mutation",
         "Interactive AI-assisted human-in-the-loop repair session requiring live terminal approval.",
+    ),
+    NonExposedCapability(
+        "cli:flow",
+        "command_group",
+        "Click command group container; the flow steps are registered as fixos://storage/* and fixos://memory/*.",
+    ),
+    NonExposedCapability(
+        "cli:flow list",
+        "interactive_tty",
+        "Lists the built-in flows for a person; MCP clients find the steps with registry_search.",
     ),
     NonExposedCapability(
         "cli:help",
