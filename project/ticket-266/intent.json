@@ -21,5 +21,68 @@
   "stacks": [],
   "dependsOn": [],
   "conflictsWith": [],
-  "integrationTicket": null
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "254cc1fcad1db43564ed0c919a3ad00e30d6b813",
+    "targetBranch": "main",
+    "outcome": "Reject Ollama HTTP responses containing routing proxy headers (x-oqllm-route, x-uribus-trace-id) in ServiceCleaner._ollama_api_get so remote proxied models are never counted or proposed for local disk cleanup.",
+    "nonGoals": [
+      "Changing DEFAULT_OLLAMA_HOST for native single-host Ollama installations.",
+      "Deleting any Ollama models or modifying proxy routing configuration."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Inspect response headers in ServiceCleaner._ollama_api_get() against _OLLAMA_PROXY_HEADERS and raise ValueError when a routing proxy header is present; existing callers already catch Exception and fall back safely.",
+      "components": [
+        {
+          "name": "service-cleanup",
+          "paths": [
+            "fixos/diagnostics/service_cleanup.py",
+            "tests/test_ollama_proxy_guard.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-266 commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/test_ollama_proxy_guard.py"
+        ],
+        "evidence": "Regression tests verify proxied /api/tags responses raise ValueError and native responses succeed."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q tests/unit/test_service_cleanup.py tests/unit/test_cleanup_safety.py tests/unit/test_cleanup_effectiveness.py tests/unit/test_cleanup_cmd.py"
+        ],
+        "evidence": "Existing cleanup unit tests pass (107 passed total with proxy guard tests)."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Governance check exits 0 with 0 errors including GOV-DELIVERY-001."
+      }
+    ]
+  }
 }
