@@ -1565,6 +1565,10 @@ _EPHEMERAL_TMP_TEST_PREFIXES = (
 DEFAULT_TMP_EPHEMERAL_TEST_HOURS = 2.0
 # pytest itself keeps the last three runs by default.
 PYTEST_KEEP_NEWEST_RUNS = 3
+# pytest renames a run to `garbage-<uuid>` and removes it at once. After this time
+# the removal was interrupted and nothing will finish it.
+PYTEST_GARBAGE_SECONDS = 15 * 60
+_EPHEMERAL_WALK_ENTRIES = 200_000
 
 
 def _active_proc_paths_under(
@@ -1680,6 +1684,20 @@ def _pytest_runs(base: Path) -> list[Path]:
     return sorted(runs, key=lambda run: int(run.name[7:]), reverse=True)
 
 
+def _pytest_garbage(base: Path) -> list[Path]:
+    """Return real directories that pytest renamed for removal."""
+    try:
+        return sorted(
+            entry
+            for entry in base.iterdir()
+            if re.fullmatch(r"garbage-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", entry.name)
+            and entry.is_dir()
+            and not entry.is_symlink()
+        )
+    except OSError:
+        return []
+
+
 def _scan_pytest_runs(
     base: Path, now: float, cutoff_seconds: float, active_paths: set[str]
 ) -> list[dict]:
@@ -1705,6 +1723,24 @@ def _scan_pytest_runs(
         candidates.append({
             "description": f"{name} (wiek: {age_days:.1f} dni)",
             "path": run,
+            "name": name,
+            "size_bytes": 0,
+            "note": f"{age_days:.1f} dni",
+            "age_days": age_days,
+        })
+    for path in _pytest_garbage(base):
+        try:
+            # The rename changes ctime; the files keep the times of the test.
+            age_seconds = now - path.lstat().st_ctime
+        except OSError:
+            continue
+        if age_seconds < PYTEST_GARBAGE_SECONDS or _is_path_in_use(path, active_paths):
+            continue
+        name = f"{base.name}/{path.name}"
+        age_days = age_seconds / 86400
+        candidates.append({
+            "description": f"{name} (przerwane usuwanie)",
+            "path": path,
             "name": name,
             "size_bytes": 0,
             "note": f"{age_days:.1f} dni",
@@ -1780,7 +1816,12 @@ def _scan_tmp(
                         and (current_uid is None or stat_val.st_uid == current_uid)
                     )
                     mtime = (
-                        _newest_mtime_bounded(item, stat_val.st_mtime)
+                        _newest_mtime_bounded(
+                            item,
+                            stat_val.st_mtime,
+                            max_entries=_EPHEMERAL_WALK_ENTRIES,
+                            max_depth=200,
+                        )
                         if is_ephemeral_test_dir
                         else stat_val.st_mtime
                     )
