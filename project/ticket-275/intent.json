@@ -1,0 +1,79 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-275",
+  "summary": "Cancel the session alarm when a session ends early",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-275/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/agent/autonomous_session.py",
+    "fixos/agent/hitl_session.py",
+    "tests/conftest.py",
+    "tests/unit/test_dashboard.py",
+    "tests/unit/test_session_alarm.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "89b289ca9d9e3c7f05904d3af301bc9cd3040db6",
+    "targetBranch": "main",
+    "outcome": "A session that ends before its first turn cancels its alarm, so it cannot interrupt later work.",
+    "nonGoals": [
+      "Change the session time limit"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "The alarm is set at construction. Put the start of both sessions inside the block that cancels it. Tests cancel leftover alarms, and the tests that scan the real computer get a longer limit.",
+      "components": [
+        {
+          "name": "agent-sessions",
+          "paths": [
+            "fixos/agent/hitl_session.py",
+            "fixos/agent/autonomous_session.py",
+            "tests/conftest.py",
+            "tests/unit/test_session_alarm.py",
+            "tests/unit/test_dashboard.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/unit/test_session_alarm.py"
+        ],
+        "evidence": "The alarm is cancelled after a refused or a failed start of either session."
+      }
+    ]
+  }
+}
