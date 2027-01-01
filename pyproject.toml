@@ -36,6 +36,9 @@ dependencies = [
 
 license = "Apache-2.0"
 [project.optional-dependencies]
+access = [
+    "semcod-fixaccess @ git+https://github.com/semcod/fixaccess.git@812a0864a7ee4f7820b8285050a11b1bc99cfba6 ; sys_platform == 'linux'",
+]
 dev = [
     "build>=1.2.2",
     "pytest>=7.4.0",
