@@ -415,11 +415,11 @@ class HITLSession:
 
     def run(self) -> None:
         """Run the HITL session."""
-        if not self._initialize_messages():
-            return
-        self._print_header()
-
+        # The alarm is set at construction, so every way out must cancel it.
         try:
+            if not self._initialize_messages():
+                return
+            self._print_header()
             while True:
                 should_continue = self._process_turn()
                 if not should_continue:

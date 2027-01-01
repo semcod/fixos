@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from fixos.config import FixOsConfig
+from fixos.platform_utils import cancel_signal_timeout
 
 # ── Helpers ───────────────────────────────────────────────
 
@@ -45,6 +46,13 @@ def isolate_test_environment(monkeypatch, request):
     for k in list(os.environ.keys()):
         if k.endswith("_API" + "_KEY") or k == "LLM_" + "PROVIDER" or k == "API_" + "KEY":
             monkeypatch.delenv(k, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_session_alarm_after_test():
+    """A session built in one test must not interrupt a later test."""
+    yield
+    cancel_signal_timeout()
 
 
 @pytest.fixture(scope="session")

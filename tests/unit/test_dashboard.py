@@ -6,6 +6,7 @@ import json
 import time
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 from rich.console import Console
 
@@ -331,6 +332,8 @@ class TestInterventions:
         assert terminated == [99999]
 
 
+# These commands scan the real computer, which takes long when it is busy.
+@pytest.mark.timeout(120)
 class TestDashboardCliCommand:
     def test_json_flag(self):
         runner = CliRunner()

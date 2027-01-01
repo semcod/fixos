@@ -710,13 +710,14 @@ class AutonomousSession:
 
     def run(self) -> AgentReport:
         """Run the autonomous session."""
-        if not self._confirm_start():
-            return self.report
-
-        self._initialize_messages()
-        print("\n\n  🤖 Agent uruchomiony...\n")
-
+        # The alarm is set at construction, so every way out must cancel it.
         try:
+            if not self._confirm_start():
+                return self.report
+
+            self._initialize_messages()
+            print("\n\n  🤖 Agent uruchomiony...\n")
+
             while self.fix_count < self.max_fixes:
                 should_continue = self._process_turn()
                 if not should_continue:
