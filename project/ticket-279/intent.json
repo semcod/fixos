@@ -1,0 +1,113 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-279",
+  "summary": "Reuse sibling fix* and uncrash adapters and avoid full scan on -s filter",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-279/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_adapters.py",
+    "fixos/cli/cleanup_cmd.py",
+    "fixos/core/service_cleanup_usecase.py",
+    "fixos/diagnostics/service_cleanup.py",
+    "fixos/diagnostics/sibling_adapters.py",
+    "tests/unit/test_cleanup_plan_contract.py",
+    "tests/unit/test_sibling_adapters.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "543b3b31d6706dbdb2e4211719368de555e1a4a6",
+    "targetBranch": "main",
+    "outcome": "FixOS discovers and optionally reuses sibling semcod/fix* and uncrash libraries (including locked stale .pending-* cleanup), and cleanup -s <service> scans only the requested service types instead of invoking Docker/full scan.",
+    "nonGoals": [
+      "Add mandatory runtime dependencies on fixmem, fixswap, fixop, fixgpu, fixaccess or uncrash.",
+      "Delete verified uncrash snapshots managed by uncrash-retention24h.",
+      "Modify fixos/cli/_cleanup_space.py (ticket/271-tmp-garbage) or fixos/diagnostics/{state_retention,storage_rules}.py (backup/2026-12-24-fixmem-extraction)."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 7,
+      "maxAffectedComponents": 3,
+      "maxPublicInterfaceChanges": 2,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add a read-only optional adapter module (fixos/diagnostics/sibling_adapters.py) and CLI sub-module (fixos/cli/_cleanup_adapters.py) following the existing _cleanup_*.py and optional-import fixgpu/fixaccess pattern, plus scoped scanning in ServiceCleaner.get_cleanup_plan.",
+      "components": [
+        {
+          "name": "diagnostics",
+          "paths": [
+            "fixos/diagnostics/sibling_adapters.py",
+            "fixos/diagnostics/service_cleanup.py",
+            "tests/unit/test_cleanup_plan_contract.py",
+            "tests/unit/test_sibling_adapters.py"
+          ]
+        },
+        {
+          "name": "core",
+          "paths": [
+            "fixos/core/service_cleanup_usecase.py"
+          ]
+        },
+        {
+          "name": "cli",
+          "paths": [
+            "fixos/cli/_cleanup_adapters.py",
+            "fixos/cli/cleanup_cmd.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "fixos cleanup --adapters",
+        "fixos cleanup --uncrash-pending"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit to remove the new adapter flags and restore prior full-scan planning."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_sibling_adapters.py"
+        ],
+        "evidence": "Optional adapter discovery and fixmem/fixswap/uncrash delegation work with and without sibling packages installed."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_sibling_adapters.py"
+        ],
+        "evidence": "uncrash stale .pending-* inspection reuses uncrash.diagnostics.audit_pending_snapshots and deletion requires uncrash.store.Store.lock while never deleting verified snapshots or active .pending-* directories."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_cleanup_plan_contract.py",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "ServiceCleaner.get_cleanup_plan(selected_services=...) scans only requested services when scan_service is available, preserving fallback semantics for mock scanners."
+      }
+    ]
+  }
+}
