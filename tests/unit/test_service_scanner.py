@@ -328,6 +328,37 @@ class TestServicePathTargets:
         assert "~/.npm/_npx" in paths
         assert "~/.npm/_npx" in command
 
+    def test_cargo_paths_scan_only_downloaded_archive_cache(self):
+        paths = ServiceDataScanner.SERVICE_PATHS[ServiceType.CARGO]
+        command = ServiceCleaner.get_cleanup_command(ServiceType.CARGO, paths[0])
+
+        assert paths == ["~/.cargo/registry/cache"]
+        assert "~/.cargo/registry/cache" in command
+        assert "~/.cargo/registry" not in paths
+        assert "~/.cargo/git" not in paths
+
+    def test_cargo_scan_ignores_registry_index_and_src_without_archive_cache(
+        self, tmp_path, monkeypatch
+    ):
+        cargo_root = tmp_path / ".cargo"
+        (cargo_root / "registry" / "index").mkdir(parents=True)
+        (cargo_root / "registry" / "src").mkdir(parents=True)
+        (cargo_root / "registry" / "src" / "crate.rs").write_bytes(b"x" * 2048)
+        (cargo_root / "git").mkdir(parents=True)
+        archive_cache = cargo_root / "registry" / "cache"
+        monkeypatch.setitem(
+            ServiceDataScanner.SERVICE_PATHS,
+            ServiceType.CARGO,
+            [str(archive_cache)],
+        )
+
+        assert ServiceDataScanner(threshold_mb=0).scan_service(ServiceType.CARGO) == []
+
+        archive_cache.mkdir(parents=True)
+        (archive_cache / "demo-1.0.0.crate").write_bytes(b"c" * 4096)
+        entries = ServiceDataScanner(threshold_mb=0).scan_service(ServiceType.CARGO)
+        assert [entry.path for entry in entries] == [str(archive_cache)]
+
 
 class TestIncompleteMeasurementReporting:
     def test_measure_tree_errors_with_nonzero_bytes_marked_incomplete_and_not_cleanable(
