@@ -1,0 +1,82 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-280",
+  "summary": "Measure only Cargo registry archive cache in service scans",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-280/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/service_scanner.py",
+    "tests/unit/test_service_scanner.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "0fe46a97666ceafdc8c66594ca865b22b1b31a3d",
+    "targetBranch": "main",
+    "outcome": "ServiceDataScanner measures only ~/.cargo/registry/cache for ServiceType.CARGO so reported reclaimable bytes match ServiceCleaner's rm -rf -- ~/.cargo/registry/cache command.",
+    "nonGoals": [
+      "Delete ~/.cargo/registry/index, ~/.cargo/registry/src, or ~/.cargo/git during Cargo cleanup.",
+      "Change Cargo cleanup command or modify unrelated service scan paths."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Align ServiceDataScanner.SERVICE_PATHS[ServiceType.CARGO] with ServiceCleaner.get_cleanup_command(ServiceType.CARGO, ...) following the existing Poetry/UV/PNPM path-scoping pattern.",
+      "components": [
+        {
+          "name": "diagnostics",
+          "paths": [
+            "fixos/diagnostics/service_scanner.py",
+            "tests/unit/test_service_scanner.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit to restore scanning ~/.cargo/registry and ~/.cargo/git."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_service_scanner.py"
+        ],
+        "evidence": "ServiceType.CARGO scans only ~/.cargo/registry/cache, ignores index/src/git when archive cache is absent, and matches ServiceCleaner's command."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_service_cleanup.py",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Existing Cargo cleanup contract and repository governance checks pass."
+      }
+    ]
+  }
+}

@@ -178,7 +178,8 @@ class ServiceDataScanner:
         ServiceType.POETRY: ["~/.cache/pypoetry/cache", "~/.cache/pypoetry/artifacts"],
         ServiceType.GRADLE: ["~/.gradle", "~/.cache/gradle"],
         ServiceType.MAVEN: ["~/.m2/repository"],
-        ServiceType.CARGO: ["~/.cargo/registry", "~/.cargo/git"],
+        # Only downloaded crate archives match ServiceCleaner's command; index, src, and git stay intact.
+        ServiceType.CARGO: ["~/.cargo/registry/cache"],
         ServiceType.GO: ["~/go/pkg", "~/.go/pkg"],
         ServiceType.FLUTTER: ["~/.flutter-sdk", "~/flutter"],
         ServiceType.DART: ["~/.pub-cache"],
