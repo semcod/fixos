@@ -72,7 +72,7 @@
         "commands": [
           "python -m pytest -q tests/unit/test_session_alarm.py"
         ],
-        "evidence": "No alarm is pending after a refused or a failed start of either session."
+        "evidence": "The alarm is cancelled after a refused or a failed start of either session."
       }
     ]
   }
