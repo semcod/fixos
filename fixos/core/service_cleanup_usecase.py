@@ -29,6 +29,8 @@ SPACE_ACTION_NAMES: tuple[str, ...] = (
     "state-old",
     "projects-old",
     "ai-sessions",
+    "uncrash-pending",
+    "adapters",
 )
 
 
@@ -68,6 +70,8 @@ class CleanupCliRequest:
     state_old: bool = False
     projects_old: bool = False
     ai_sessions: bool = False
+    uncrash_pending: bool = False
+    adapters: bool = False
     venvs_old: bool = False
     projects_path: str | None = None
     days: int | None = None
@@ -166,6 +170,8 @@ def _space_flag_map(req: CleanupCliRequest) -> dict[str, bool]:
         "state-old": req.state_old,
         "projects-old": req.projects_old,
         "ai-sessions": req.ai_sessions,
+        "uncrash-pending": req.uncrash_pending,
+        "adapters": req.adapters,
     }
 
 

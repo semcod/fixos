@@ -1199,14 +1199,15 @@ class ServiceCleaner:
                 )
 
         docker_available = False
-        try:
-            from .service_scanner import ServiceType
+        if selected_services is None:
+            try:
+                from .service_scanner import ServiceType
 
-            docker_available = bool(
-                self.scanner and self.scanner.scan_service(ServiceType.DOCKER)
-            )
-        except Exception:  # noqa: BLE001, S110 - probe is best-effort; caller treats a miss as absent data
-            pass
+                docker_available = bool(
+                    self.scanner and self.scanner.scan_service(ServiceType.DOCKER)
+                )
+            except Exception:  # noqa: BLE001, S110 - probe is best-effort; caller treats a miss as absent data
+                pass
 
         if (
             (
@@ -1426,6 +1427,25 @@ class ServiceCleaner:
                 return True
         return False
 
+    def _scan_selected_services(self, selected_services: list[str]) -> list:
+        """Scan only the requested service types instead of probing every service."""
+        from .service_scanner import ServiceType
+
+        wanted = {item.strip() for item in selected_services if item and item.strip()}
+        if not wanted:
+            return self.scanner.scan_all_services()
+        skip = getattr(self.scanner, "_SKIP_ENUM_SCAN", frozenset())
+        results: list = []
+        for service_type in ServiceType:
+            if service_type in skip or service_type.value not in wanted:
+                continue
+            results.extend(self.scanner.scan_service(service_type))
+        dedupe = getattr(self.scanner, "_deduplicate_cross_service_overlaps", None)
+        if callable(dedupe):
+            results = dedupe(results)
+        results.sort(key=lambda item: item.size_mb, reverse=True)
+        return results
+
     def get_cleanup_plan(
         self,
         selected_services: list[str] | None = None,
@@ -1436,7 +1456,10 @@ class ServiceCleaner:
         from .service_scanner import RiskLevel
 
         if services is None:
-            services = self.scanner.scan_all_services()
+            if selected_services and callable(getattr(self.scanner, "scan_service", None)):
+                services = self._scan_selected_services(selected_services)
+            else:
+                services = self.scanner.scan_all_services()
 
         if selected_services:
             services = [

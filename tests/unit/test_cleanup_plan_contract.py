@@ -202,3 +202,38 @@ def test_failed_scan_does_not_become_an_empty_successful_plan(monkeypatch):
     with pytest.raises(RuntimeError, match="scan failed"):
         cleaner.get_cleanup_plan()
     build_age.assert_not_called()
+
+
+def test_selected_services_scans_only_requested_types_and_skips_docker(monkeypatch):
+    uv = service(ServiceType.UV, "uv", 2.5, "safe")
+    scanned = []
+
+    def fake_scan_service(service_type):
+        scanned.append(service_type)
+        return [uv] if service_type == ServiceType.UV else []
+
+    scanner = SimpleNamespace(
+        threshold_mb=50,
+        scan_all_services=Mock(side_effect=AssertionError("full scan must not run")),
+        scan_service=Mock(side_effect=fake_scan_service),
+        scan_warnings=[],
+    )
+    cleaner = ServiceCleaner(scanner)
+    plan = cleaner.get_cleanup_plan(["uv"])
+    assert scanned == [ServiceType.UV]
+    scanner.scan_all_services.assert_not_called()
+    assert [item["name"] for item in plan["services"]] == ["uv"]
+
+
+def test_selected_services_unknown_name_runs_zero_scans():
+    scanner = SimpleNamespace(
+        threshold_mb=50,
+        scan_all_services=Mock(side_effect=AssertionError("full scan must not run")),
+        scan_service=Mock(side_effect=AssertionError("no service should be scanned")),
+        scan_warnings=[],
+    )
+    cleaner = ServiceCleaner(scanner)
+    plan = cleaner.get_cleanup_plan(["nonexistent-service"])
+    assert plan["services"] == []
+    assert plan["services_found"] == 0
+

@@ -17,6 +17,10 @@ from contextlib import nullcontext, redirect_stdout
 
 import click
 
+from fixos.cli._cleanup_adapters import (
+    _cleanup_uncrash_pending,
+    _display_sibling_adapters,
+)
 from fixos.cli._cleanup_ai_sessions import _cleanup_ai_sessions
 from fixos.cli._cleanup_artifacts import _cleanup_artifacts
 from fixos.cli._cleanup_docker_volumes import _cleanup_docker_volumes
@@ -2269,6 +2273,27 @@ def _run_free_target_mode(
     ),
 )
 @click.option(
+    "--uncrash-pending",
+    "uncrash_pending",
+    is_flag=True,
+    default=False,
+    help=(
+        "Pokaż lub usuń (pod blokadą uncrash) wyłącznie stare katalogi "
+        ".pending-* w ~/.local/state/uncrash/snapshots; zweryfikowane snapshoty "
+        "pozostają chronione"
+    ),
+)
+@click.option(
+    "--adapters",
+    "adapters",
+    is_flag=True,
+    default=False,
+    help=(
+        "Pokaż wykryte opcjonalne biblioteki i CLI z rodziny semcod/fix* oraz uncrash "
+        "(tylko odczyt)"
+    ),
+)
+@click.option(
     "--venvs-old",
     is_flag=True,
     help="Stare venv/.venv w nieaktywnych projektach; domyślnie 30 dni",
@@ -2386,6 +2411,8 @@ def cleanup_services(
     state_old,
     projects_old,
     ai_sessions,
+    uncrash_pending,
+    adapters,
     venvs_old,
     projects_path,
     days,
@@ -2500,6 +2527,8 @@ def cleanup_services(
         state_old=state_old,
         projects_old=projects_old,
         ai_sessions=ai_sessions,
+        uncrash_pending=uncrash_pending,
+        adapters=adapters,
         venvs_old=venvs_old,
         projects_path=projects_path,
         days=days,
@@ -2575,6 +2604,14 @@ def _dispatch_space_action(req: CleanupCliRequest, route: CleanupRouteDecision) 
             days=int(eff) if eff is not None else DEFAULT_AI_SESSIONS_RETENTION_DAYS,
             match=[t.strip() for t in (req.match or "").split(",") if t.strip()],
         ),
+        "uncrash-pending": lambda j, d, lst, y: _cleanup_uncrash_pending(
+            j,
+            d,
+            lst,
+            y,
+            stale_after_seconds=max(1, int(round(eff * 86400))) if eff is not None else 86400,
+        ),
+        "adapters": lambda j, _d, _lst, _y: _display_sibling_adapters(j),
     }
     handlers[route.action_name](req.json_output, req.dry_run, req.list_only, req.yes)
 
