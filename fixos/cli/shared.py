@@ -148,6 +148,12 @@ class NaturalLanguageGroup(click.Group):
         import difflib
         import sys
 
+        # Exact two-token route before lazy loading the legacy agent commands.
+        if ctx.parent is None and args[:2] == ["fix", "auto"]:
+            from fixos.cli.fix_auto_cmd import fix_auto
+
+            return "fix auto", fix_auto, args[2:]
+
         cmd_name = args[0] if args else None
         cmd = self.get_command(ctx, cmd_name) if cmd_name else None
 
