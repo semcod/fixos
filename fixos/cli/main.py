@@ -74,6 +74,7 @@ def cli(ctx, dry_run, interactive_mode, version) -> None:
       fixos quick                 # wynik w kilka sekund, bez LLM
       fixos token set AIzaSy...   # opcjonalnie: zapisz token Gemini
       fixos fix                   # pogłębiona diagnostyka + naprawa
+      fixos fix auto --dry-run    # plan napraw uprawnień i kolejności startu
 
     \b
     Polecenia w jezyku naturalnym:

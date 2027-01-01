@@ -1,0 +1,92 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-276",
+  "summary": "Repair access and boot ordering with fixos fix auto",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-276/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/fix_auto_cmd.py",
+    "fixos/cli/main.py",
+    "fixos/cli/shared.py",
+    "fixos/diagnostics/boot_order.py",
+    "tests/test_fix_access_auto.py",
+    "tests/unit/test_boot_order.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "30e4d0ea5975b2c0d04f92e932c7efa82e68a6b6",
+    "targetBranch": "main",
+    "outcome": "fixos fix auto repairs access rules through semcod-fixaccess and a local swap service that creates a boot cycle.",
+    "nonGoals": [
+      "Add semcod-fixaccess as a package dependency",
+      "Restart services or the computer",
+      "Change fixos fix, auto or quickfix"
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 60,
+    "budgets": {
+      "maxImplementationFiles": 6,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Route the exact words fix auto before the agent commands load. Access rules stay in the optional semcod-fixaccess package. The boot rule lives in fixos: it finds the cycle from the unit text, confirms the repair in a systemd simulation, keeps a copy and writes atomically.",
+      "components": [
+        {
+          "name": "fix-auto",
+          "paths": [
+            "fixos/cli/main.py",
+            "fixos/cli/shared.py",
+            "fixos/cli/fix_auto_cmd.py",
+            "fixos/diagnostics/boot_order.py",
+            "tests/test_fix_access_auto.py",
+            "tests/unit/test_boot_order.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "New command: fixos fix auto"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit. Restore a unit file from /var/backups/fixos and run systemctl daemon-reload."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_fix_access_auto.py"
+        ],
+        "evidence": "The command routes to the rules only and honours dry run."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/unit/test_boot_order.py"
+        ],
+        "evidence": "The cycle is found, repaired once with a copy, and refused when not confirmed."
+      }
+    ]
+  }
+}
