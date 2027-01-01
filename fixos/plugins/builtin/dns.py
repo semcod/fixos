@@ -553,7 +553,11 @@ class Plugin(DiagnosticPlugin):
     def _read_resolvectl_statistics(self) -> dict[str, int]:
         if not shutil.which("resolvectl"):
             return {}
-        ok, stdout, _ = _run_text_command(["resolvectl", "statistics"], timeout=5)
+        # polkit guards these counters. Without the option every background scan
+        # opens a password window; the counters are optional, so skip them instead.
+        ok, stdout, _ = _run_text_command(
+            ["resolvectl", "--no-ask-password", "statistics"], timeout=5
+        )
         return parse_resolvectl_statistics(stdout) if ok else {}
 
     def _read_resolvectl_status(self) -> dict[str, Any]:

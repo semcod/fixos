@@ -120,6 +120,17 @@ def test_apply_dns_repair_dry_run_skips_subprocess() -> None:
     assert all(r["ok"] and r["dry_run"] for r in results)
 
 
+def test_statistics_never_ask_for_a_password() -> None:
+    with (
+        patch("fixos.plugins.builtin.dns.shutil.which", return_value="resolvectl"),
+        patch("subprocess.run") as run,
+    ):
+        run.return_value.returncode = 1  # refused, because nobody was asked
+        run.return_value.stdout = run.return_value.stderr = ""
+        assert Plugin()._read_resolvectl_statistics() == {}
+    assert run.call_args.args[0] == ["resolvectl", "--no-ask-password", "statistics"]
+
+
 def test_plugin_diagnose_flags_timeouts_and_router_only(tmp_path: Path) -> None:
     resolv = tmp_path / "resolv.conf"
     resolv.write_text("nameserver 127.0.0.53\nsearch lan\n", encoding="utf-8")
