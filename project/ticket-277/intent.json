@@ -1,0 +1,74 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-277",
+  "summary": "Read DNS statistics without a password prompt",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-277/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/plugins/builtin/dns.py",
+    "tests/unit/test_dns_plugin.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "7fe015c1d1236ee35f4f0a9dbd720f7de02f5b99",
+    "targetBranch": "main",
+    "outcome": "Background DNS checks never open a password window.",
+    "nonGoals": [
+      "Change polkit rules",
+      "Change the watch interval"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Pass --no-ask-password to resolvectl statistics. A refused call already yields no counters, and the live DNS probes remain.",
+      "components": [
+        {
+          "name": "dns-plugin",
+          "paths": [
+            "fixos/plugins/builtin/dns.py",
+            "tests/unit/test_dns_plugin.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/unit/test_dns_plugin.py"
+        ],
+        "evidence": "The command carries the option and a refusal gives no counters."
+      }
+    ]
+  }
+}
