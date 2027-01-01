@@ -52,7 +52,9 @@
           "name": "diagnostics",
           "paths": [
             "fixos/diagnostics/sibling_adapters.py",
-            "fixos/diagnostics/service_cleanup.py"
+            "fixos/diagnostics/service_cleanup.py",
+            "tests/unit/test_cleanup_plan_contract.py",
+            "tests/unit/test_sibling_adapters.py"
           ]
         },
         {
@@ -87,21 +89,21 @@
       {
         "criterion": "AC-01",
         "commands": [
-          "/home/tom/.venv/bin/python -m pytest -q tests/unit/test_sibling_adapters.py"
+          "python3 -m pytest -q tests/unit/test_sibling_adapters.py"
         ],
         "evidence": "Optional adapter discovery and fixmem/fixswap/uncrash delegation work with and without sibling packages installed."
       },
       {
         "criterion": "AC-02",
         "commands": [
-          "/home/tom/.venv/bin/python -m pytest -q tests/unit/test_sibling_adapters.py"
+          "python3 -m pytest -q tests/unit/test_sibling_adapters.py"
         ],
         "evidence": "uncrash stale .pending-* inspection reuses uncrash.diagnostics.audit_pending_snapshots and deletion requires uncrash.store.Store.lock while never deleting verified snapshots or active .pending-* directories."
       },
       {
         "criterion": "AC-03",
         "commands": [
-          "/home/tom/.venv/bin/python -m pytest -q tests/unit/test_cleanup_plan_contract.py",
+          "python3 -m pytest -q tests/unit/test_cleanup_plan_contract.py",
           "./project/governance-check.sh"
         ],
         "evidence": "ServiceCleaner.get_cleanup_plan(selected_services=...) scans only requested services when scan_service is available, preserving fallback semantics for mock scanners."
