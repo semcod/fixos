@@ -1,0 +1,94 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-286",
+  "summary": "Remove superseded releases during fixos auto",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-286/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_releases.py",
+    "fixos/cli/fix_cmd.py",
+    "tests/conftest.py",
+    "tests/unit/test_auto_cleanup.py",
+    "tests/unit/test_release_stores.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "dbbd145fb2d08ffabb53c35d20cd6edbd200cf16",
+    "targetBranch": "main",
+    "outcome": "fixos auto removes superseded releases that nothing names when the disk is below its target.",
+    "nonGoals": [
+      "Run when the free space target is met.",
+      "Search source checkouts for references."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Reuse the fail-closed reference search as one late stage of fixos auto.",
+      "components": [
+        {
+          "name": "cli",
+          "paths": [
+            "fixos/cli/_cleanup_releases.py",
+            "fixos/cli/fix_cmd.py",
+            "tests/conftest.py",
+            "tests/unit/test_auto_cleanup.py",
+            "tests/unit/test_release_stores.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_release_stores.py"
+        ],
+        "evidence": "Newer and named releases stay."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_release_stores.py"
+        ],
+        "evidence": "The option and the target are tested through the command line."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_release_stores.py"
+        ],
+        "evidence": "Nothing is removed and the reason is shown."
+      }
+    ]
+  }
+}

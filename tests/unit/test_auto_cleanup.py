@@ -251,6 +251,7 @@ def test_auto_unmet_target_runs_all_default_stages_and_reports_goal_unmet(
         "jetbrains",
         "build-cache",
         "docker-build-cache",
+        "releases-old",
         "journal",
         "thumbnails",
     ]

@@ -459,6 +459,13 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
     help="Czyść wyłącznie nieużywany cache budowania Dockera starszy niż 7 dni (timeout 30 s)",
 )
 @click.option(
+    "--releases/--no-releases",
+    "clean_releases",
+    default=True,
+    show_default=True,
+    help="Usuwaj stare wydania programów (.../releases/<rewizja>), których nic nie wskazuje; 3 najnowsze zostają",
+)
+@click.option(
     "--free-gb",
     type=click.FloatRange(min=0.0, min_open=True),
     default=None,
@@ -562,6 +569,7 @@ def auto_cmd(
     clean_projects_old,
     clean_snap_old,
     clean_docker_build_cache,
+    clean_releases,
     free_gb,
     clean_journal,
     clean_syslog,
@@ -851,6 +859,15 @@ def auto_cmd(
                     click.echo("\n[+] Nieużywany cache budowania Dockera (retencja: 7 dni)...")
                 cleanup_docker_builder(dry_run=dry_run, yes=yes)
                 steps_executed.append("docker-build-cache")
+                refresh_free_bytes()
+
+            if clean_releases and needs_cleanup():
+                from fixos.cli._cleanup_releases import cleanup_superseded_releases
+
+                if not json_output:
+                    click.echo("\n[+] Stare wydania programów, których nic nie wskazuje (> 30 dni)...")
+                cleanup_superseded_releases(dry_run=dry_run, yes=yes)
+                steps_executed.append("releases-old")
                 refresh_free_bytes()
 
             if (clean_snap_old or (clean_services and shutil.which("snap"))) and needs_cleanup():

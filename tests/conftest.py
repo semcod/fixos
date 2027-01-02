@@ -33,6 +33,14 @@ def _has_real_token() -> bool:
 # ══════════════════════════════════════════════════════════
 
 
+@pytest.fixture(autouse=True)
+def release_stage(monkeypatch) -> MagicMock:
+    """Tests of ``fixos auto`` use the real home; never remove its releases."""
+    stage = MagicMock()
+    monkeypatch.setattr("fixos.cli._cleanup_releases.cleanup_superseded_releases", stage)
+    return stage
+
+
 @pytest.fixture(scope="session")
 def real_api_available() -> bool:
     return _has_real_token()
