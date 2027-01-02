@@ -1,0 +1,95 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-284",
+  "summary": "Show directories whose entries multiply",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-284/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/dirs_cmd.py",
+    "fixos/diagnostics/growth.py",
+    "tests/unit/test_growth.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "9c75bb53d11b230b4e41aa6d1f296a3434837d7c",
+    "targetBranch": "main",
+    "outcome": "fixos dirs --growth lists directories in which similar entries appear every day.",
+    "nonGoals": [
+      "Remove entries.",
+      "Run as a part of fixos auto."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Group names without their variable parts and estimate the daily rate from modification times.",
+      "components": [
+        {
+          "name": "diagnostics",
+          "paths": [
+            "fixos/diagnostics/growth.py",
+            "tests/unit/test_growth.py"
+          ]
+        },
+        {
+          "name": "cli",
+          "paths": [
+            "fixos/cli/dirs_cmd.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_growth.py tests/unit/test_directory_usage.py"
+        ],
+        "evidence": "The test repeats the pattern found on the host."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_growth.py tests/unit/test_directory_usage.py"
+        ],
+        "evidence": "Both cases give an empty report."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_growth.py tests/unit/test_directory_usage.py"
+        ],
+        "evidence": "The directory is unchanged and the unfinished part is counted."
+      }
+    ]
+  }
+}
