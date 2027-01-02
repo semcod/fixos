@@ -461,9 +461,8 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
 @click.option(
     "--free-gb",
     type=click.FloatRange(min=0.0, min_open=True),
-    default=10.0,
-    show_default=True,
-    help="Minimalny cel wolnego miejsca w /; raportuj, gdy bezpieczne czyszczenie go nie osiągnie",
+    default=None,
+    help="Minimalny cel wolnego miejsca w / (domyślnie 3% dysku, od 10 do 50 GB); raportuj, gdy bezpieczne czyszczenie go nie osiągnie",
 )
 @click.option(
     "--journal/--no-journal",
@@ -600,7 +599,7 @@ def auto_cmd(
     import os
     import shutil
 
-    if not math.isfinite(free_gb):
+    if free_gb is not None and not math.isfinite(free_gb):
         raise click.BadParameter("Cel musi być skończoną liczbą dodatnią", param_hint="--free-gb")
 
     if preserve_ide:
@@ -697,6 +696,9 @@ def auto_cmd(
     tmp_days = parse_retention_days(retention, default_days=1.0)
     steps_executed: list[str] = []
     service_scan_warnings: list[str] = []
+    if free_gb is None:
+        # Ten GB is enough for a small disk, but on a 2 TB disk it means 99.5% full.
+        free_gb = min(max(shutil.disk_usage("/").total * 0.03 / 1024**3, 10.0), 50.0)
     target_free_bytes = int(free_gb * 1024**3)
     current_free_bytes = before_free_bytes
 
