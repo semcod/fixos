@@ -634,6 +634,32 @@ def _read_commit(memory_total: int, swap_total: int) -> dict[str, Any]:
     }
 
 
+def _safe_tempdir() -> str:
+    """Return the temp directory even when /tmp has zero free inodes."""
+    try:
+        return tempfile.gettempdir()
+    except OSError:
+        return "/tmp"
+
+
+def tmp_inode_pressure_percent() -> float | None:
+    """Observed inode utilization percentage for /tmp, or None when unavailable."""
+    rows = _inode_usage((_safe_tempdir(),))
+    if not rows:
+        return None
+    value = rows[0].get("percent")
+    return float(value) if isinstance(value, (int, float)) else None
+
+
+def tmp_retention_days_for_inode_percent(percent: float | None) -> float:
+    """Adaptive /tmp retention: 6h at >=85%, 2h at >=95%, otherwise 3 days."""
+    if percent is None or percent < 85:
+        return 3.0
+    if percent >= 95:
+        return 2.0 / 24.0
+    return 6.0 / 24.0
+
+
 def _inode_usage(paths: tuple[str, ...]) -> list[dict[str, Any]]:
     """Return file-count (inode) use, once per filesystem that has a fixed limit."""
     rows: list[dict[str, Any]] = []
@@ -659,6 +685,83 @@ def _inode_usage(paths: tuple[str, ...]) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def _systemd_user_timers(timeout: float = 5.0) -> dict[str, Any]:
+    """Summarize systemd --user timers; never fail the snapshot when unavailable."""
+    result: dict[str, Any] = {
+        "available": False,
+        "total": 0,
+        "recent_5m": 0,
+        "due_within_5m": 0,
+        "error": None,
+    }
+    try:
+        completed = subprocess.run(
+            [
+                "systemctl",
+                "--user",
+                "list-timers",
+                "--all",
+                "--no-pager",
+                "--output=json",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        result["error"] = str(exc)[:200]
+        return result
+    if completed.returncode != 0:
+        result["error"] = (completed.stderr or completed.stdout or "systemctl failed")[:200]
+        return result
+    try:
+        rows = json.loads(completed.stdout or "[]")
+    except (TypeError, ValueError) as exc:
+        result["error"] = str(exc)[:200]
+        return result
+    if not isinstance(rows, list):
+        result["error"] = "invalid systemctl timer payload"
+        return result
+    now_us = int(time.time() * 1_000_000)
+    recent = 0
+    due = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for key, field in (("last", "recent"), ("next", "due")):
+            raw = row.get(key)
+            if not isinstance(raw, (int, float)) or isinstance(raw, bool) or raw <= 0:
+                continue
+            delta_s = (now_us - raw) / 1_000_000 if field == "recent" else (raw - now_us) / 1_000_000
+            if 0 <= delta_s <= 300:
+                if field == "recent":
+                    recent += 1
+                else:
+                    due += 1
+    result.update(
+        available=True,
+        total=len(rows),
+        recent_5m=recent,
+        due_within_5m=due,
+    )
+    return result
+
+
+def _process_state_counts() -> dict[str, Any]:
+    """Count all processes and zombies for scale-aware alerting."""
+    total = 0
+    zombies = 0
+    try:
+        for process in psutil.process_iter(["status"]):
+            total += 1
+            if process.info.get("status") == psutil.STATUS_ZOMBIE:
+                zombies += 1
+    except (OSError, RuntimeError):
+        return {"total": total, "zombies": zombies, "complete": False}
+    return {"total": total, "zombies": zombies, "complete": True}
 
 
 def _resource_snapshot() -> dict[str, Any]:
@@ -704,7 +807,9 @@ def _resource_snapshot() -> dict[str, Any]:
             "free_bytes": disk.free,
             "percent": disk.percent,
         },
-        "inodes": _inode_usage((disk_mount, tempfile.gettempdir())),
+        "inodes": _inode_usage((disk_mount, _safe_tempdir())),
+        "systemd_user_timers": _systemd_user_timers(),
+        "process_states": _process_state_counts(),
         "top_processes": processes,
     }
 
@@ -927,6 +1032,11 @@ def _profile_thresholds(profile_name: str) -> dict[str, int | float]:
         "memory_usage_critical": 90,
         "swap_usage_warning": 75,
         "swap_usage_critical": 90,
+        "swap_used_gib_warning": 8,
+        "swap_used_gib_critical": 16,
+        "systemd_timer_total_warning": 100,
+        "systemd_timer_recent_warning": 20,
+        "systemd_timer_recent_critical": 50,
         "commit_usage_warning": 90,
         "commit_usage_critical": 100,
         "memory_pressure_full_warning": 5,
@@ -995,15 +1105,23 @@ def _alerts(
             }
         )
     inode_critical = thresholds.get("inode_usage_critical", 95)
+    tmp_dir = _safe_tempdir()
     for row in resources.get("inodes") or []:
         if row["percent"] < thresholds.get("inode_usage_warning", 75):
             continue
-        hint = (
-            " Podgląd czyszczenia: fixos cleanup --tmp --list."
-            " Przyczyna: fixos flow run storage"
-            if row["path"] == tempfile.gettempdir()
-            else ""
-        )
+        hint = ""
+        if row["path"] == tmp_dir:
+            if row["percent"] >= 85:
+                hours = int(round(tmp_retention_days_for_inode_percent(row["percent"]) * 24))
+                hint = (
+                    f" Podgląd: fixos cleanup --tmp --retention {hours}h --list."
+                    " Sprawdź przyczynę: fixos flow run storage"
+                )
+            else:
+                hint = (
+                    " Podgląd czyszczenia: fixos cleanup --tmp --list."
+                    " Sprawdź przyczynę: fixos flow run storage"
+                )
         alerts.append(
             {
                 "resource": "inodes",
@@ -1031,22 +1149,92 @@ def _alerts(
                 "message": f"Zajętość RAM przekroczyła {memory_warning:.0f}%.",
             }
         )
-    if swap["total_bytes"] and swap["percent"] >= swap_critical:
+    swap_total = swap.get("total_bytes") or 0
+    swap_used = swap.get("used_bytes") or 0
+    swap_used_gib = swap_used / 1024**3
+    swap_total_gib = swap_total / 1024**3
+    swap_gib_warning = thresholds.get("swap_used_gib_warning", 8)
+    swap_gib_critical = thresholds.get("swap_used_gib_critical", 16)
+    swap_critical_hit = bool(
+        swap_total
+        and (
+            swap["percent"] >= swap_critical
+            or swap_used_gib >= swap_gib_critical
+        )
+    )
+    swap_warning_hit = bool(
+        swap_total
+        and (
+            swap["percent"] >= swap_warning
+            or swap_used_gib >= swap_gib_warning
+        )
+    )
+    if swap_critical_hit:
         alerts.append(
             {
                 "resource": "swap",
                 "severity": "critical",
-                "message": f"Swap przekroczył próg krytyczny {swap_critical:.0f}%.",
+                "message": (
+                    f"Swap używa {swap_used_gib:.1f} GiB z {swap_total_gib:.1f} GiB "
+                    f"({swap['percent']:.0f}%) — przekroczony próg krytyczny."
+                ),
             }
         )
-    elif swap["total_bytes"] and swap["percent"] >= swap_warning:
+    elif swap_warning_hit:
         alerts.append(
             {
                 "resource": "swap",
                 "severity": "warning",
-                "message": f"Swap przekroczył {swap_warning:.0f}% zajętości.",
+                "message": (
+                    f"Swap używa {swap_used_gib:.1f} GiB z {swap_total_gib:.1f} GiB "
+                    f"({swap['percent']:.0f}%) — wysoka wartość bezwzględna lub procent."
+                ),
             }
         )
+    timers = resources.get("systemd_user_timers") or {}
+    if timers.get("available"):
+        timer_total = int(timers.get("total") or 0)
+        timer_recent = int(timers.get("recent_5m") or 0)
+        timer_warning = int(thresholds.get("systemd_timer_total_warning", 100))
+        timer_recent_warning = int(thresholds.get("systemd_timer_recent_warning", 20))
+        timer_recent_critical = int(thresholds.get("systemd_timer_recent_critical", 50))
+        if timer_recent >= timer_recent_critical or timer_total >= timer_warning * 2:
+            timer_severity = "critical"
+        elif timer_recent >= timer_recent_warning or timer_total >= timer_warning:
+            timer_severity = "warning"
+        else:
+            timer_severity = None
+        if timer_severity:
+            alerts.append(
+                {
+                    "resource": "systemd-timers",
+                    "severity": timer_severity,
+                    "message": (
+                        f"Systemd --user: {timer_total} aktywnych timerów, "
+                        f"{timer_recent} odpaliło się w ostatnich 5 min — "
+                        "możliwa burza timerów. Sprawdź: systemctl --user list-timers --all."
+                    ),
+                }
+            )
+    states = resources.get("process_states") or {}
+    if states.get("complete"):
+        zombie_count = int(states.get("zombies") or 0)
+        process_total = int(states.get("total") or 0)
+        if process_total > 0 and zombie_count > 0:
+            zombie_threshold = max(5, (process_total + 99) // 100)
+            if zombie_count >= zombie_threshold:
+                ratio = 100.0 * zombie_count / process_total
+                critical_threshold = max(20, (process_total + 19) // 20)
+                alerts.append(
+                    {
+                        "resource": "zombies",
+                        "severity": "critical" if zombie_count >= critical_threshold else "warning",
+                        "message": (
+                            f"{zombie_count} procesów zombie w {process_total} procesach "
+                            f"({ratio:.1f}%) — odbieraj potomków lub sprawdź rodzica."
+                        ),
+                    }
+                )
     pressure = resources.get("pressure") or {}
     memory_pressure = pressure.get("memory_full_avg10")
     pressure_warning = thresholds.get("memory_pressure_full_warning", 5)

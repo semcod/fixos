@@ -1,0 +1,95 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-291",
+  "summary": "Report swap size, timer bursts and scaled zombie counts in quick",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-291/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/quick_snapshot.py",
+    "tests/unit/test_quick_snapshot.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "846282006cb89caa0af148c4a0e5f9ce745f2557",
+    "targetBranch": "main",
+    "outcome": "fixos quick names swap, timer, zombie and /tmp inode problems of a large host.",
+    "nonGoals": [
+      "Changing what cleanup removes",
+      "Stopping timers or processes"
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep all thresholds in the profile defaults so a host can override them.",
+      "components": [
+        {
+          "name": "quick-snapshot",
+          "paths": [
+            "fixos/diagnostics/quick_snapshot.py",
+            "tests/unit/test_quick_snapshot.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/unit/test_quick_snapshot.py"
+        ],
+        "evidence": "Swap use of 8 GiB or more is a warning and 16 GiB or more is critical, also when the percentage is below its threshold."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/unit/test_quick_snapshot.py"
+        ],
+        "evidence": "Fifty or more systemd user timers fired within five minutes are reported as critical; an unavailable systemctl never fails the snapshot."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q tests/unit/test_quick_snapshot.py"
+        ],
+        "evidence": "Nine zombies in 1500 processes give no alert."
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "python -m pytest -q tests/unit/test_quick_snapshot.py"
+        ],
+        "evidence": "At 85 percent or more of the /tmp inodes the hint names a retention below 24 hours, and the snapshot survives a /tmp without free inodes."
+      }
+    ]
+  }
+}
