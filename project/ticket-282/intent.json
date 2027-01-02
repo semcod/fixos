@@ -1,0 +1,96 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-282",
+  "summary": "Show the size of Docker images when docker system df is too slow",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-282/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/cleanup_cmd.py",
+    "fixos/diagnostics/service_scanner.py",
+    "tests/unit/test_cleanup_effectiveness.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "6abbf909349babe558265079b35708c687f17e35",
+    "targetBranch": "main",
+    "outcome": "When docker system df is too slow, the Docker entry shows the size of all images and the least space that removing unused images frees.",
+    "nonGoals": [
+      "Remove images.",
+      "Size volumes.",
+      "Support remote Docker hosts."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Ask the local Docker socket for images only, because the Docker command always includes the slow volumes.",
+      "components": [
+        {
+          "name": "diagnostics",
+          "paths": [
+            "fixos/diagnostics/service_scanner.py",
+            "tests/unit/test_cleanup_effectiveness.py"
+          ]
+        },
+        {
+          "name": "cli",
+          "paths": [
+            "fixos/cli/cleanup_cmd.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_cleanup_effectiveness.py"
+        ],
+        "evidence": "The sizes come from the image part of the daemon answer, without layers that used images share."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_cleanup_effectiveness.py"
+        ],
+        "evidence": "Errors, malformed answers and other Docker hosts leave the size unknown."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_cleanup_effectiveness.py"
+        ],
+        "evidence": "The list shows both values."
+      }
+    ]
+  }
+}

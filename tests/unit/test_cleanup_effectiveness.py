@@ -7,6 +7,10 @@ AC-03 (JetBrains protected mixed-data classification) and AC-04
 
 from __future__ import annotations
 
+import socket
+
+import pytest
+
 from fixos.diagnostics.service_cleanup import (
     POETRY_CLEANUP_COMMAND,
     PRUNE_UNREFERENCED,
@@ -162,8 +166,12 @@ class TestDockerTimeoutStaysReviewable:
 
         monkeypatch.setattr("fixos.diagnostics.service_scanner.subprocess.run", fake_run)
 
+        monkeypatch.setattr(
+            ServiceDataScanner, "_docker_image_sizes", staticmethod(lambda timeout: {"images_gb": timeout})
+        )
         inventory = ServiceDataScanner._docker_fast_inventory(timeout_s=2.0)
 
+        assert inventory["images_gb"] == 2.0
         assert inventory["images"] == 2
         assert inventory["dangling_images"] == 1
         assert inventory["containers"] == 3
@@ -182,6 +190,65 @@ class TestDockerTimeoutStaysReviewable:
 
         assert ServiceDataScanner._docker_fast_inventory() == {}
 
+    @staticmethod
+    def _daemon(monkeypatch, tmp_path, status, body):
+        """One answer on a local socket; returns the received request lines."""
+        import tempfile
+        import threading
+
+        # A socket path has a short length limit, so tmp_path can be too deep.
+        folder = tempfile.TemporaryDirectory(prefix="fx")
+        path = f"{folder.name}/d.sock"
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(path)
+        server.listen(1)
+        seen = []
+
+        def serve():
+            client, _ = server.accept()
+            with client:
+                seen.append(client.recv(4096).decode().splitlines()[0])
+                client.sendall(
+                    f"HTTP/1.1 {status} X\r\nContent-Length: {len(body)}\r\n\r\n{body}".encode()
+                )
+            server.close()
+            folder.cleanup()
+
+        threading.Thread(target=serve, daemon=True).start()
+        monkeypatch.delenv("DOCKER_CONTEXT", raising=False)
+        monkeypatch.setenv("DOCKER_HOST", f"unix://{path}")
+        return seen
+
+    @pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="needs Unix sockets")
+    def test_image_sizes_ignore_layers_that_used_images_share(self, monkeypatch, tmp_path):
+        import json
+
+        gib = 1024**3
+        images = [
+            {"Containers": 2, "Size": 20 * gib, "SharedSize": 18 * gib},
+            {"Containers": 0, "Size": 19 * gib, "SharedSize": 18 * gib},
+            {"Containers": 0, "Size": 5 * gib, "SharedSize": -1},
+        ]
+        body = json.dumps(
+            {"LayersSize": 21 * gib, "Images": images, "ImageUsage": {"Reclaimable": 20 * gib}}
+        )
+        seen = self._daemon(monkeypatch, tmp_path, 200, body)
+        assert ServiceDataScanner._docker_image_sizes(2.0) == {
+            "images_gb": 21.0,
+            "unused_images_min_gb": 1.0,
+        }
+        assert seen == ["GET /v1.44/system/df?type=image HTTP/1.1"]
+
+    @pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="needs Unix sockets")
+    def test_image_sizes_stay_unknown_on_any_failure(self, monkeypatch, tmp_path):
+        for status, body in ((500, "{}"), (200, "[]"), (200, "{}"), (200, "no json")):
+            self._daemon(monkeypatch, tmp_path, status, body)
+            assert ServiceDataScanner._docker_image_sizes(2.0) == {}
+        monkeypatch.setenv("DOCKER_HOST", f"unix://{tmp_path}/missing")
+        assert ServiceDataScanner._docker_image_sizes(2.0) == {}
+        monkeypatch.setenv("DOCKER_HOST", "ssh://other-host")
+        assert ServiceDataScanner._docker_image_sizes(2.0) == {}
+
     def test_list_shows_inventory_instead_of_zero_size(self):
         import click
         from click.testing import CliRunner
@@ -199,7 +266,12 @@ class TestDockerTimeoutStaysReviewable:
             "path": "/var/lib/docker",
             "details": {
                 "size_unknown": True,
-                "fast_inventory": {"volumes": 475, "dangling_volumes": 397},
+                "fast_inventory": {
+                    "volumes": 475,
+                    "dangling_volumes": 397,
+                    "images_gb": 70.5,
+                    "unused_images_min_gb": 1.25,
+                },
             },
         }
 
@@ -212,6 +284,8 @@ class TestDockerTimeoutStaysReviewable:
         assert "rozmiar nieznany" in output
         assert "0 MB" not in output
         assert "wolumeny: 475 (397 nieużywanych" in output
+        assert "rozmiar obrazów: 70.50 GB" in output
+        assert "co najmniej 1.25 GB" in output
 
     def test_timeout_flag_resets_on_successful_probe(self, monkeypatch):
         scanner = ServiceDataScanner(threshold_mb=50)
