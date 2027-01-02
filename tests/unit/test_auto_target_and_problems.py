@@ -170,7 +170,18 @@ def test_target_not_met_runs_stages_without_skip_reason(monkeypatch):
 
 @pytest.mark.parametrize(
     ("total_gb", "free_gb", "skipped"),
-    [(100, 11, True), (100, 9, False), (1900, 31, False), (1900, 51, True), (8000, 51, True)],
+    [
+        (100, 11, True),
+        (100, 9, False),
+        (1900, 31, False),
+        (1900, 51, False),
+        (1900, 94, False),
+        (1900, 95, False),
+        (1900, 96, True),
+        (8000, 51, False),
+        (8000, 399, False),
+        (8000, 401, True),
+    ],
 )
 def test_default_target_scales_with_the_disk(monkeypatch, total_gb, free_gb, skipped):
     gib = 1024**3
@@ -181,3 +192,60 @@ def test_default_target_scales_with_the_disk(monkeypatch, total_gb, free_gb, ski
     assert result.exit_code == 0, result.output
     assert (json.loads(result.stdout)["cleanup_skipped_reason"] == "target_met") is skipped
     assert bool(stages) is not skipped
+
+
+@pytest.mark.parametrize("free_gb", [51, 95])
+def test_default_auto_never_skips_while_emitting_critical_disk_pressure_warning(monkeypatch, free_gb):
+    gib = 1024**3
+    stages = _auto(monkeypatch, free_bytes=free_gb * gib, problems=[])
+    usage = Usage(1900 * gib, (1900 - free_gb) * gib, free_gb * gib)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage)
+    result = CliRunner().invoke(cli, ["auto", "--json", "--no-banner"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert stages
+    assert payload["cleanup_skipped_reason"] is None
+    assert payload["target_free_bytes"] == 95 * gib
+
+
+def test_default_free_target_gb_aligns_with_hostguard_five_percent_floor(monkeypatch):
+    from fixos.cli._cleanup_free_target import default_free_target_gb
+
+    gib = 1024**3
+    assert default_free_target_gb(total_disk_bytes=100 * gib) == pytest.approx(10.0)
+    assert default_free_target_gb(total_disk_bytes=1900 * gib) == pytest.approx(95.0)
+    assert default_free_target_gb(total_disk_bytes=2012 * gib) == pytest.approx(100.6)
+    assert default_free_target_gb(total_disk_bytes=8000 * gib) == pytest.approx(400.0)
+    assert default_free_target_gb(total_disk_bytes=0) == pytest.approx(10.0)
+
+    def _boom(_path):
+        raise OSError("stat failed")
+
+    monkeypatch.setattr(shutil, "disk_usage", _boom)
+    assert default_free_target_gb("/") == pytest.approx(10.0)
+
+
+def test_cleanup_free_gb_defaults_to_hostguard_five_percent_floor(monkeypatch):
+    from fixos.cli import cleanup_cmd
+
+    gib = 1024**3
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: Usage(2012 * gib, 1950 * gib, 62 * gib))
+    captured = {}
+
+    def fake_mode(goal_gb, threshold_mb, json_output, dry_run, days):
+        captured.update(goal_gb=goal_gb, dry_run=dry_run)
+
+    monkeypatch.setattr(cleanup_cmd, "_run_free_target_mode", fake_mode)
+    runner = CliRunner()
+
+    result = runner.invoke(cleanup_cmd.cleanup_services, ["--free-gb", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert captured["goal_gb"] == pytest.approx(100.6)
+    assert captured["dry_run"] is True
+
+    result_explicit = runner.invoke(cleanup_cmd.cleanup_services, ["--free-gb", "12", "--dry-run"])
+    assert result_explicit.exit_code == 0, result_explicit.output
+    assert captured["goal_gb"] == pytest.approx(12.0)
+
+    result_negative = runner.invoke(cleanup_cmd.cleanup_services, ["--free-gb", "-5"])
+    assert result_negative.exit_code != 0
