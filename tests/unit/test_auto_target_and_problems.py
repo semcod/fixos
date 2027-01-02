@@ -166,3 +166,18 @@ def test_target_not_met_runs_stages_without_skip_reason(monkeypatch):
     payload = json.loads(result.stdout)
     assert payload["cleanup_skipped_reason"] is None
     assert "tmp" in payload["steps_executed"] and stages
+
+
+@pytest.mark.parametrize(
+    ("total_gb", "free_gb", "skipped"),
+    [(100, 11, True), (100, 9, False), (1900, 31, False), (1900, 51, True), (8000, 51, True)],
+)
+def test_default_target_scales_with_the_disk(monkeypatch, total_gb, free_gb, skipped):
+    gib = 1024**3
+    stages = _auto(monkeypatch, free_bytes=free_gb * gib, problems=[])
+    usage = Usage(total_gb * gib, (total_gb - free_gb) * gib, free_gb * gib)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage)
+    result = CliRunner().invoke(cli, ["auto", "--json", "--no-banner"])
+    assert result.exit_code == 0, result.output
+    assert (json.loads(result.stdout)["cleanup_skipped_reason"] == "target_met") is skipped
+    assert bool(stages) is not skipped
