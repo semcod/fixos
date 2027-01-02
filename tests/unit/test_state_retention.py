@@ -19,6 +19,7 @@ from fixos.diagnostics.state_retention import (
     find_partitioned_stores,
     remove_old_partitions,
     scan_state_retention,
+    scan_state_retention_bounded,
 )
 
 TODAY = date(2026, 10, 20)
@@ -53,6 +54,62 @@ def _store(tmp_path: Path) -> Path:
 
 def _scan(tmp_path: Path, days: int = 14):
     return scan_state_retention(days, roots=[tmp_path / "state"], today=TODAY, now=NOW)
+
+
+def _scan_bounded(tmp_path: Path, days: int = 14, **kwargs):
+    return scan_state_retention_bounded(
+        days, roots=[tmp_path / "state"], today=TODAY, now=NOW, **kwargs
+    )
+
+
+def test_bounded_scan_matches_unbounded_on_small_tree(tmp_path):
+    _store(tmp_path)
+    bounded = _scan_bounded(tmp_path)
+    unbounded = _scan(tmp_path)
+    assert bounded.status == "complete"
+    assert bounded.budget_exhausted is False
+    assert bounded.reason is None
+    assert [store.path for store in bounded.stores] == [store.path for store in unbounded]
+
+
+def test_bounded_scan_reports_partial_when_entry_budget_exhausted(tmp_path):
+    _store(tmp_path)
+    result = _scan_bounded(tmp_path, max_seconds=30, max_entries=3)
+    assert result.status == "partial"
+    assert result.budget_exhausted is True
+    assert result.reason == "entry-budget-exhausted"
+    assert result.entries_scanned <= 3
+
+
+def test_bounded_scan_reports_partial_when_time_budget_exhausted(tmp_path, monkeypatch):
+    _store(tmp_path)
+    clock = {"now": 0.0}
+
+    def _advance() -> float:
+        clock["now"] += 0.001
+        return clock["now"]
+
+    monkeypatch.setattr("fixos.diagnostics.state_retention.time.monotonic", _advance)
+    result = _scan_bounded(tmp_path, max_seconds=0.0005, max_entries=100_000)
+    assert result.status == "partial"
+    assert result.budget_exhausted is True
+    assert result.reason == "time-budget-exhausted"
+
+
+def test_bounded_scan_complete_with_no_candidates(tmp_path):
+    (tmp_path / "state").mkdir()
+    result = _scan_bounded(tmp_path)
+    assert result.status == "complete"
+    assert result.budget_exhausted is False
+    assert result.stores == []
+
+
+def test_bounded_scan_rejects_invalid_budget(tmp_path):
+    (tmp_path / "state").mkdir()
+    with pytest.raises(ValueError):
+        _scan_bounded(tmp_path, max_seconds=0)
+    with pytest.raises(ValueError):
+        _scan_bounded(tmp_path, max_entries=0)
 
 
 def test_finds_store_and_selects_only_old_day_partitions(tmp_path):

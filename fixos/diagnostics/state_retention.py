@@ -15,6 +15,7 @@ content-addressed snapshot trees are not overestimated.
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import threading
@@ -25,6 +26,32 @@ from pathlib import Path
 
 DEFAULT_STATE_ROOTS = ("~/.local/state", "~/.local/share")
 MAX_STORE_DEPTH = 5
+
+
+class _BudgetExhausted(Exception):
+    """Raised internally when a bounded discovery scan reaches its budget."""
+
+
+class _ScanBudget:
+    """Time and entry budget shared by the bounded discovery helpers."""
+
+    def __init__(self, max_seconds: float, max_entries: int) -> None:
+        self.deadline = time.monotonic() + max_seconds
+        self.max_entries = max_entries
+        self.entries_scanned = 0
+        self.exhausted = False
+        self.reason: str | None = None
+
+    def tick(self) -> None:
+        if time.monotonic() >= self.deadline:
+            self.exhausted = True
+            self.reason = "time-budget-exhausted"
+            raise _BudgetExhausted
+        if self.entries_scanned >= self.max_entries:
+            self.exhausted = True
+            self.reason = "entry-budget-exhausted"
+            raise _BudgetExhausted
+        self.entries_scanned += 1
 
 
 @dataclass
@@ -53,29 +80,55 @@ class PartitionedStore:
         return self.old_days[-1].day
 
 
-def _numeric_children(path: Path, width: int, low: int, high: int) -> list[tuple[int, Path]]:
+@dataclass
+class StateRetentionScan:
+    """Result of a bounded state-retention observation.
+
+    ``status`` is ``complete`` only when discovery finished within the budgets.
+    ``partial`` means the scan stopped early and must not be read as "no
+    candidates".  The unbounded cleanup path never uses this result type.
+    """
+
+    stores: list[PartitionedStore]
+    status: str
+    entries_scanned: int
+    budget_exhausted: bool
+    reason: str | None = None
+
+
+def _numeric_children(
+    path: Path,
+    width: int,
+    low: int,
+    high: int,
+    budget: _ScanBudget | None = None,
+) -> list[tuple[int, Path]]:
     found = []
     try:
-        entries = list(os.scandir(path))
+        with os.scandir(path) as entries:
+            for entry in entries:
+                if budget is not None:
+                    budget.tick()
+                name = entry.name
+                if (
+                    len(name) == width
+                    and name.isdigit()
+                    and low <= int(name) <= high
+                    and entry.is_dir(follow_symlinks=False)
+                ):
+                    found.append((int(name), Path(entry.path)))
     except OSError:
         return found
-    for entry in entries:
-        name = entry.name
-        if (
-            len(name) == width
-            and name.isdigit()
-            and low <= int(name) <= high
-            and entry.is_dir(follow_symlinks=False)
-        ):
-            found.append((int(name), Path(entry.path)))
     return sorted(found)
 
 
-def _day_partitions(store: Path) -> list[tuple[date, Path]]:
+def _day_partitions(
+    store: Path, budget: _ScanBudget | None = None
+) -> list[tuple[date, Path]]:
     days = []
-    for year, year_path in _numeric_children(store, 4, 2000, 2100):
-        for month, month_path in _numeric_children(year_path, 2, 1, 12):
-            for day, day_path in _numeric_children(month_path, 2, 1, 31):
+    for year, year_path in _numeric_children(store, 4, 2000, 2100, budget):
+        for month, month_path in _numeric_children(year_path, 2, 1, 12, budget):
+            for day, day_path in _numeric_children(month_path, 2, 1, 31, budget):
                 try:
                     days.append((date(year, month, day), day_path))
                 except ValueError:
@@ -83,13 +136,17 @@ def _day_partitions(store: Path) -> list[tuple[date, Path]]:
     return days
 
 
-def _measure(day_path: Path, root_dev: int) -> DayPartition | None:
+def _measure(
+    day_path: Path, root_dev: int, budget: _ScanBudget | None = None
+) -> DayPartition | None:
     """Return the partition, or None when it cannot be removed safely."""
     newest = 0.0
     apparent = 0
     inodes: dict[tuple[int, int], tuple[int, int, int]] = {}
     for current, dirs, files in os.walk(day_path, followlinks=False):
         for name in dirs + files:
+            if budget is not None:
+                budget.tick()
             try:
                 info = os.lstat(os.path.join(current, name))
             except OSError:
@@ -126,7 +183,12 @@ def _today() -> date:
     return datetime.now().astimezone().date()
 
 
-def find_partitioned_stores(roots: list[Path], max_depth: int = MAX_STORE_DEPTH) -> list[Path]:
+def find_partitioned_stores(
+    roots: list[Path],
+    max_depth: int = MAX_STORE_DEPTH,
+    *,
+    budget: _ScanBudget | None = None,
+) -> list[Path]:
     """Directories that contain a ``YYYY/MM/DD`` tree, without descending into them."""
     stores: list[Path] = []
     for root in roots:
@@ -135,18 +197,20 @@ def find_partitioned_stores(roots: list[Path], max_depth: int = MAX_STORE_DEPTH)
         pending = [(root, 0)]
         while pending:
             current, depth = pending.pop()
-            if _day_partitions(current):
+            if _day_partitions(current, budget):
                 stores.append(current)
                 continue
             if depth >= max_depth:
                 continue
             try:
-                entries = list(os.scandir(current))
+                with os.scandir(current) as entries:
+                    for entry in entries:
+                        if budget is not None:
+                            budget.tick()
+                        if entry.is_dir(follow_symlinks=False) and not entry.name.startswith("."):
+                            pending.append((Path(entry.path), depth + 1))
             except OSError:
                 continue
-            for entry in entries:
-                if entry.is_dir(follow_symlinks=False) and not entry.name.startswith("."):
-                    pending.append((Path(entry.path), depth + 1))
     return sorted(stores)
 
 
@@ -191,6 +255,89 @@ def scan_state_retention(
                 reclaimable_bytes=_reclaimable(old),
             ))
     return sorted(result, key=lambda store: store.reclaimable_bytes, reverse=True)
+
+
+def scan_state_retention_bounded(
+    days: int,
+    roots: list[Path] | None = None,
+    today: date | None = None,
+    now: float | None = None,
+    *,
+    max_seconds: float = 2.5,
+    max_entries: int = 15_000,
+) -> StateRetentionScan:
+    """Read-only discovery that stops at a time or entry budget.
+
+    Unlike ``scan_state_retention`` this never deletes anything and may return
+    before the whole tree was observed.  A ``partial`` status means the caller
+    must not treat the (possibly empty) store list as "no candidates".
+    """
+    if days < 1:
+        raise ValueError("--days must be at least 1; the current day is never removed")
+    if (
+        not math.isfinite(max_seconds)
+        or max_seconds <= 0
+        or max_entries < 1
+    ):
+        raise ValueError("Nieprawidłowy zakres lub budżet skanu retencji stanu.")
+    roots = roots or [Path(root).expanduser() for root in DEFAULT_STATE_ROOTS]
+    today = today or _today()
+    now = now if now is not None else time.time()
+    cutoff_day = today - timedelta(days=days)
+    cutoff_mtime = now - days * 86400
+    budget = _ScanBudget(max_seconds, max_entries)
+    result: list[PartitionedStore] = []
+
+    def partial() -> StateRetentionScan:
+        return StateRetentionScan(
+            stores=sorted(
+                result, key=lambda store: store.reclaimable_bytes, reverse=True
+            ),
+            status="partial",
+            entries_scanned=budget.entries_scanned,
+            budget_exhausted=True,
+            reason=budget.reason,
+        )
+
+    try:
+        stores = find_partitioned_stores(roots, budget=budget)
+        for store in stores:
+            try:
+                root_dev = os.lstat(store).st_dev
+            except OSError:
+                continue
+            old: list[DayPartition] = []
+            kept = 0
+            for day, day_path in _day_partitions(store, budget):
+                if day >= cutoff_day:
+                    kept += 1
+                    continue
+                partition = _measure(day_path, root_dev, budget)
+                if partition is None or partition.newest_mtime >= cutoff_mtime:
+                    kept += 1
+                    continue
+                partition.day = day
+                old.append(partition)
+            if old:
+                result.append(PartitionedStore(
+                    path=store,
+                    old_days=old,
+                    kept_days=kept,
+                    apparent_bytes=sum(p.apparent_bytes for p in old),
+                    reclaimable_bytes=_reclaimable(old),
+                ))
+    except _BudgetExhausted:
+        return partial()
+
+    return StateRetentionScan(
+        stores=sorted(
+            result, key=lambda store: store.reclaimable_bytes, reverse=True
+        ),
+        status="complete",
+        entries_scanned=budget.entries_scanned,
+        budget_exhausted=False,
+        reason=None,
+    )
 
 
 def remove_old_partitions(store: PartitionedStore) -> tuple[int, list[str]]:

@@ -486,7 +486,7 @@ def collect_unresolved_pressure_triage(
     """Run a bounded read-only triage snapshot when disk pressure persists after cleanup."""
     from fixos.diagnostics.large_files import analyze_large_files
     from fixos.diagnostics.process_states import summarize_process_states
-    from fixos.diagnostics.state_retention import scan_state_retention
+    from fixos.diagnostics.state_retention import scan_state_retention_bounded
 
     target = root or Path.home()
     scan_info: dict = {}
@@ -522,8 +522,22 @@ def collect_unresolved_pressure_triage(
     )
     reclaimable_state_stores: list[dict] = []
     reclaimable_state_partition_bytes = 0
+    state_retention_status = "unavailable"
+    state_retention_entries_scanned = 0
+    state_retention_budget_exhausted = False
+    state_retention_reason: str | None = None
     try:
-        stores = scan_state_retention(7, roots=effective_state_roots)
+        retention = scan_state_retention_bounded(
+            7,
+            roots=effective_state_roots,
+            max_seconds=max_seconds,
+            max_entries=max_entries,
+        )
+        state_retention_status = retention.status
+        state_retention_entries_scanned = retention.entries_scanned
+        state_retention_budget_exhausted = retention.budget_exhausted
+        state_retention_reason = retention.reason
+        stores = retention.stores
         for store in stores[:5]:
             reclaimable_state_stores.append(
                 {
@@ -556,6 +570,13 @@ def collect_unresolved_pressure_triage(
         "top_groups": top_groups,
         "reclaimable_state_partition_bytes": reclaimable_state_partition_bytes,
         "reclaimable_state_stores": reclaimable_state_stores,
+        "state_retention": {
+            "status": state_retention_status,
+            "entries_scanned": state_retention_entries_scanned,
+            "budget_exhausted": state_retention_budget_exhausted,
+            "reason": state_retention_reason,
+            "reclaimable_bytes": reclaimable_state_partition_bytes,
+        },
         "uninterruptible_d_count": int(proc_states.get("uninterruptible_d_count", 0)),
         "zombie_count": int(proc_states.get("zombie_count", 0)),
     }

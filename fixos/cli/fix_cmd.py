@@ -1273,6 +1273,27 @@ def auto_cmd(
                 click.echo(
                     f"  Główna grupa: {lead.get('decision')} | {lead.get('kind')} | {lead.get('location')}"
                 )
+            state_retention = unresolved_pressure_triage.get("state_retention") or {}
+            state_status = state_retention.get("status")
+            if state_status == "partial":
+                reason = state_retention.get("reason") or "budżet wyczerpany"
+                click.echo(
+                    "  Retencja stanu: obserwacja niepełna "
+                    f"({reason}); to nie jest wynik bez kandydatów."
+                )
+                partial_bytes = int(state_retention.get("reclaimable_bytes", 0))
+                if partial_bytes:
+                    click.echo(
+                        f"  Retencja stanu (częściowa): {_format_bytes(partial_bytes)}"
+                    )
+            elif state_status == "complete":
+                complete_bytes = int(state_retention.get("reclaimable_bytes", 0))
+                if complete_bytes:
+                    click.echo(
+                        f"  Retencja stanu: {_format_bytes(complete_bytes)} do odzyskania (obserwacja pełna)"
+                    )
+                else:
+                    click.echo("  Retencja stanu: brak kandydatów (obserwacja pełna)")
     click.echo(
         click.style(
             f"  Odzyskane miejsce: {_format_bytes(freed_bytes)}",
