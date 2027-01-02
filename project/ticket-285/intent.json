@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-285",
+  "summary": "Scale the free space target of fixos auto with the disk",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-285/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/fix_cmd.py",
+    "tests/unit/test_auto_target_and_problems.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "9c75bb53d11b230b4e41aa6d1f296a3434837d7c",
+    "targetBranch": "main",
+    "outcome": "Without --free-gb, fixos auto aims at 3% of the disk, at least 10 GB and at most 50 GB.",
+    "nonGoals": [
+      "Change the cleanup stages.",
+      "Change fixos cleanup."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Scale the default only, so that an explicit target keeps its meaning.",
+      "components": [
+        {
+          "name": "cli",
+          "paths": [
+            "fixos/cli/fix_cmd.py",
+            "tests/unit/test_auto_target_and_problems.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_auto_target_and_problems.py"
+        ],
+        "evidence": "Disks of 100 GB, 1900 GB and 8000 GB are tested."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_auto_target_and_problems.py"
+        ],
+        "evidence": "The existing tests pass unchanged."
+      }
+    ]
+  }
+}
