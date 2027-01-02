@@ -208,10 +208,6 @@ def test_free_target_docker_remove_ephemeral_unused_images(monkeypatch) -> None:
 
     def fake_docker_call(args, timeout=30):
         calls.append(list(args))
-        if args[:2] == ["ps", "-a"]:
-            return True, "app:latest\n"
-        if args[:2] == ["image", "inspect"]:
-            return True, "sha256:1111222233334444\n"
         if args[:1] == ["images"]:
             listing = (
                 "sha256:1111222233334444\tapp:latest\n"
@@ -224,6 +220,9 @@ def test_free_target_docker_remove_ephemeral_unused_images(monkeypatch) -> None:
         raise AssertionError(f"Unexpected docker_call: {args}")
 
     monkeypatch.setattr(free_target, "docker_call", fake_docker_call)
+    monkeypatch.setattr(
+        free_target, "_container_refs", lambda _timeout: ({"sha256:1111222233334444"}, set())
+    )
     res = free_target.docker_remove_ephemeral_unused_images()
     assert res.attempted is True
     assert ["rmi", "onedev-progress-staged:abc123"] in calls
