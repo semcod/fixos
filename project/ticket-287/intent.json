@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-287",
+  "summary": "Keep releases that a database names",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-287/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/diagnostics/release_stores.py",
+    "tests/unit/test_release_databases.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "dbbd145fb2d08ffabb53c35d20cd6edbd200cf16",
+    "targetBranch": "main",
+    "outcome": "A release that a database of at most 256 MiB names is not removable.",
+    "nonGoals": [
+      "Search larger databases.",
+      "Search source checkouts."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Search the file for the path of a release, so no database library or lock is needed.",
+      "components": [
+        {
+          "name": "diagnostics",
+          "paths": [
+            "fixos/diagnostics/release_stores.py",
+            "tests/unit/test_release_databases.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_release_databases.py tests/unit/test_release_stores.py"
+        ],
+        "evidence": "The test writes a real database."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_release_databases.py tests/unit/test_release_stores.py"
+        ],
+        "evidence": "Both cases are tested."
+      }
+    ]
+  }
+}

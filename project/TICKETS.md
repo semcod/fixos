@@ -278,4 +278,5 @@ This file indexes governance tickets without taking ownership of
 | **ticket-283** | [`README.md`](./ticket-283/README.md) | - | - | - | - | - |
 | **ticket-284** | [`README.md`](./ticket-284/README.md) | - | - | - | - | - |
 | **ticket-285** | [`README.md`](./ticket-285/README.md) | - | - | - | - | - |
+| **ticket-287** | [`README.md`](./ticket-287/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->

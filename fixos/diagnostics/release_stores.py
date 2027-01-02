@@ -8,6 +8,7 @@ search for such names is wide, and an incomplete search removes nothing.
 
 from __future__ import annotations
 
+import mmap
 import os
 import re
 import shutil
@@ -29,6 +30,9 @@ _DATA_DEPTH = {".local/share": 3, ".local/state": 0}
 _MIN_RELEASES = 4
 # A directory with more files is an archive of records, not configuration.
 _ARCHIVE_FILES = 500
+# Larger databases hold sessions of agents and search indexes.
+_MAX_DATABASE_BYTES = 256 * 1024 * 1024
+_DATABASE = re.compile(r"\.(?:db|sqlite3?)(?:-wal)?$")
 _MAX_FILE_BYTES = 3 * 1024 * 1024
 _STORE_NAME = re.compile(r"(?:^|[-_])releases$")
 _RELEASE_NAME = re.compile(r"([0-9a-f]{12,64})(?:[-.].*)?")
@@ -123,6 +127,12 @@ def find_stores(home: Path) -> list[Path]:
 
 
 def _read(path: str, pattern: re.Pattern[bytes]) -> set[str]:
+    if _DATABASE.search(path):
+        # Also in configuration, a database is a history: a bare revision is not a use.
+        if not os.path.isfile(path) or not 0 < os.path.getsize(path) <= _MAX_DATABASE_BYTES:
+            return set()
+        with open(path, "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            return {value.decode() for value in _STORE_REVISION.findall(data)}
     suffixes = _TEXT_SUFFIXES if pattern is _REVISION else _SETTINGS
     if os.path.splitext(path)[1] not in suffixes or not os.path.isfile(path):
         return set()
@@ -228,8 +238,8 @@ def used_revisions(
     """Revisions that a process, container, unit, file or link names.
 
     The second value lists places that this user may not read. A search that
-    fails or takes too long raises ``SearchIncomplete``. Databases, archives of
-    records, data deeper than ``_DATA_DEPTH`` and the part of a file after 3 MiB are
+    fails or takes too long raises ``SearchIncomplete``. Databases over 256 MiB,
+    archives of records, source checkouts, data deeper than ``_DATA_DEPTH`` and the part of a file after 3 MiB are
     not searched.
     """
     unreadable: list[str] = []
