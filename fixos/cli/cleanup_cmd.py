@@ -24,7 +24,6 @@ from fixos.cli._cleanup_adapters import (
 from fixos.cli._cleanup_ai_sessions import _cleanup_ai_sessions
 from fixos.cli._cleanup_artifacts import _cleanup_artifacts
 from fixos.cli._cleanup_docker_volumes import _cleanup_docker_volumes
-from fixos.cli._cleanup_releases import _cleanup_releases
 
 # Re-export public symbols used by fixos.cli (backward-compat)
 from fixos.cli._cleanup_flatpak import _cleanup_flatpak_detailed
@@ -37,6 +36,7 @@ from fixos.cli._cleanup_free_target import (
     remove_release_caches,
     run_free_target_ladder,
 )
+from fixos.cli._cleanup_releases import _cleanup_releases
 from fixos.cli._cleanup_space import (
     _cleanup_docker_buildcache,
     _cleanup_gitive,

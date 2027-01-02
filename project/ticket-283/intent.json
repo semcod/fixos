@@ -26,7 +26,7 @@
   "conflictsWith": [],
   "integrationTicket": null,
   "delivery": {
-    "acceptedBaseSha": "9c75bb53d11b230b4e41aa6d1f296a3434837d7c",
+    "acceptedBaseSha": "633fb647c99e2d008eadecc85a7ad532969b943a",
     "targetBranch": "main",
     "outcome": "fixos lists program releases that nothing names and removes them in one store that the user chooses.",
     "nonGoals": [
