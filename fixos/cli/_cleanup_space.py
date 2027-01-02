@@ -1815,6 +1815,14 @@ def _scan_tmp(
                         and any(name.startswith(p) for p in _EPHEMERAL_TMP_TEST_PREFIXES)
                         and (current_uid is None or stat_val.st_uid == current_uid)
                     )
+                    # Writing to a nested file leaves the date of the directory as it
+                    # was, so a cutoff of hours has to look inside every directory.
+                    look_inside = is_ephemeral_test_dir or (
+                        is_dir
+                        and not is_link
+                        and days < 1
+                        and now - stat_val.st_mtime >= cutoff_seconds
+                    )
                     mtime = (
                         _newest_mtime_bounded(
                             item,
@@ -1822,7 +1830,7 @@ def _scan_tmp(
                             max_entries=_EPHEMERAL_WALK_ENTRIES,
                             max_depth=200,
                         )
-                        if is_ephemeral_test_dir
+                        if look_inside
                         else stat_val.st_mtime
                     )
                     age_seconds = now - mtime

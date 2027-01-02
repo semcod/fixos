@@ -1783,6 +1783,10 @@ def _run_free_target_mode(
     """Reclaim disk space in a bounded ladder until ``goal_gb`` is free."""
     import fixos.cli._cleanup_free_target as _free_target
     from fixos.cli._cleanup_free_target import DEFAULT_DOCKER_IMAGE_MIN_DAYS
+    from fixos.diagnostics.quick_snapshot import (
+        tmp_inode_pressure_percent,
+        tmp_retention_days_for_inode_percent,
+    )
 
     if goal_gb is None or goal_gb <= 0:
         goal_gb = _free_target.default_free_target_gb("/")
@@ -1879,15 +1883,18 @@ def _run_free_target_mode(
         _execute_yes_cleanup(plan, scanner, dry_run=dry_run)
         return TierResult("safe-service-caches")
 
+    tmp_days = tmp_retention_days_for_inode_percent(tmp_inode_pressure_percent())
+    tmp_tier = f"tmp-stale-{tmp_days:g}d" if tmp_days >= 1 else f"tmp-stale-{tmp_days * 24:g}h"
+
     def _stale_tmp() -> TierResult:
         _cleanup_tmp(
             json_output,
             dry_run,
             list_only=False,
             yes=True,
-            days=3,
+            days=tmp_days,
         )
-        return TierResult("tmp-stale-3d")
+        return TierResult(tmp_tier)
 
     def _stale_release_caches() -> TierResult:
         removable, protected = find_stale_release_caches()
@@ -1959,7 +1966,7 @@ def _run_free_target_mode(
         return TierResult(f"projects-unused-{stale_days}d")
 
     tiers = [
-        _budgeted_tier("tmp-stale-3d", _stale_tmp),
+        _budgeted_tier(tmp_tier, _stale_tmp),
         _budgeted_tier(
             "docker-dangling",
             lambda: docker_prune_dangling(dry_run=dry_run),
