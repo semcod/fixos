@@ -8,10 +8,183 @@ for argument parsing and presentation while preserving all safety guards.
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
-from collections.abc import Callable, Mapping, Sequence
+import tempfile
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
+
+STALE_SERVICE_PIN_SCHEMA = "fixos.stale-service-pins/v1"
+STALE_SERVICE_PIN_FILENAME = "stale-service-pins.json"
+
+
+class StaleServicePinError(RuntimeError):
+    """Raised when persistent stale-service pin state cannot be trusted."""
+
+
+def normalize_service_pin_name(value: str) -> str:
+    """Return a canonical lowercase service/container identifier."""
+    normalized = str(value).strip().lstrip("/").lower()
+    if not normalized or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in normalized):
+        raise ValueError("service pin name must be a non-empty identifier without whitespace")
+    return normalized
+
+
+def default_service_pin_path() -> Path:
+    """Return the XDG-compliant per-user stale-service pin store path."""
+    config_root = Path(
+        os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    ).expanduser()
+    return config_root / "fixos" / STALE_SERVICE_PIN_FILENAME
+
+
+class StaleServicePins:
+    """Read and atomically update exact stale Docker service pins."""
+
+    def __init__(
+        self,
+        path: str | os.PathLike[str] | None = None,
+        *,
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
+        self.path = Path(path) if path is not None else default_service_pin_path()
+        self._now = now or (lambda: datetime.now(timezone.utc))
+
+    def list(self) -> list[dict[str, str]]:
+        """Load validated pin records, failing closed if the state is malformed."""
+        if not self.path.exists():
+            return []
+        try:
+            payload = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise StaleServicePinError(
+                f"cannot read trusted stale-service pins from {self.path}: {exc}"
+            ) from exc
+        if not isinstance(payload, dict) or payload.get("schema") != STALE_SERVICE_PIN_SCHEMA:
+            raise StaleServicePinError(
+                f"invalid stale-service pin schema in {self.path}"
+            )
+        raw_records = payload.get("pins")
+        if not isinstance(raw_records, list):
+            raise StaleServicePinError(
+                f"invalid stale-service pin list in {self.path}"
+            )
+        records: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for raw in raw_records:
+            if not isinstance(raw, dict):
+                raise StaleServicePinError(
+                    f"invalid stale-service pin record in {self.path}"
+                )
+            try:
+                normalized = normalize_service_pin_name(str(raw["name"]))
+                created_at = str(raw["created_at"])
+                datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+            except (KeyError, TypeError, ValueError) as exc:
+                raise StaleServicePinError(
+                    f"invalid stale-service pin record in {self.path}: {exc}"
+                ) from exc
+            if normalized in seen:
+                raise StaleServicePinError(
+                    f"duplicate stale-service pin in {self.path}: {normalized}"
+                )
+            seen.add(normalized)
+            records.append({"name": normalized, "created_at": created_at})
+        return sorted(records, key=lambda item: item["name"])
+
+    def names(self) -> tuple[str, ...]:
+        """Return exact normalized pinned service/container names."""
+        return tuple(record["name"] for record in self.list())
+
+    def pin(self, value: str) -> tuple[dict[str, str], bool]:
+        """Persist one exact service/container name and report whether state changed."""
+        normalized = normalize_service_pin_name(value)
+        records = self.list()
+        existing = next(
+            (record for record in records if record["name"] == normalized), None
+        )
+        if existing is not None:
+            return existing, False
+        record = {
+            "name": normalized,
+            "created_at": self._now().astimezone(timezone.utc).isoformat(),
+        }
+        records.append(record)
+        self._write(records)
+        return record, True
+
+    def unpin(self, value: str) -> bool:
+        """Remove one exact service/container pin, leaving unrelated pins untouched."""
+        normalized = normalize_service_pin_name(value)
+        records = self.list()
+        remaining = [record for record in records if record["name"] != normalized]
+        if len(remaining) == len(records):
+            return False
+        self._write(remaining)
+        return True
+
+    def _write(self, records: list[dict[str, str]]) -> None:
+        payload: dict[str, Any] = {
+            "schema": STALE_SERVICE_PIN_SCHEMA,
+            "pins": sorted(records, key=lambda item: item["name"]),
+        }
+        temporary: Path | None = None
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                dir=self.path.parent,
+                prefix=f".{self.path.name}.",
+                delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+                os.chmod(temporary, 0o600)
+                json.dump(payload, handle, indent=2, sort_keys=True)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, self.path)
+        except OSError as exc:
+            raise StaleServicePinError(
+                f"cannot write stale-service pins to {self.path}: {exc}"
+            ) from exc
+        finally:
+            if temporary is not None and temporary.exists():
+                try:
+                    temporary.unlink()
+                except OSError:
+                    pass
+
+
+def filter_stale_service_candidates(
+    candidates: Sequence[Mapping[str, Any]],
+    *,
+    pinned_names: Collection[str],
+    exclude_names: Collection[str] = (),
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Partition stale-service candidates into ``(eligible, protected)``."""
+    pinned_set = {normalize_service_pin_name(name) for name in pinned_names}
+    exclude_set = {normalize_service_pin_name(name) for name in exclude_names}
+    eligible: list[dict[str, Any]] = []
+    protected: list[dict[str, Any]] = []
+    for candidate in candidates:
+        identifiers: set[str] = set()
+        for key in ("name", "compose_service", "service", "compose_project", "short_id", "id"):
+            raw = candidate.get(key)
+            if isinstance(raw, str) and raw.strip():
+                identifiers.add(raw.strip().lstrip("/").lower())
+        if identifiers & pinned_set:
+            protected.append(dict(candidate) | {"protection_reason": "pinned"})
+        elif identifiers & exclude_set:
+            protected.append(dict(candidate) | {"protection_reason": "excluded"})
+        else:
+            eligible.append(dict(candidate))
+    return eligible, protected
 
 SPACE_ACTION_NAMES: tuple[str, ...] = (
     "snap-old",
@@ -53,6 +226,10 @@ class CleanupCliRequest:
     pin_orphan_project: str | None = None
     unpin_orphan_project: str | None = None
     list_orphan_pins: bool = False
+    pin_service: str | None = None
+    unpin_service: str | None = None
+    list_service_pins: bool = False
+    exclude_services: tuple[str, ...] = ()
     process_hours: float = 12.0
     ollama_old: bool = False
     docker_volumes: bool = False
@@ -84,6 +261,7 @@ class CleanupCliRequest:
     list_only: bool = False
     yes: bool = False
     free_gb: float | None = None
+    budget_seconds: float | None = None
     privileged: bool | None = None
     full_analysis: bool = False
     artifacts_paths: tuple[str, ...] = ()
@@ -207,6 +385,10 @@ def _has_non_venv_flags(req: CleanupCliRequest) -> bool:
             req.pin_orphan_project,
             req.unpin_orphan_project,
             req.list_orphan_pins,
+            req.pin_service,
+            req.unpin_service,
+            req.list_service_pins,
+            bool(req.exclude_services),
             req.ollama_old,
             *(_space_flag_map(req).values()),
         )
@@ -236,6 +418,10 @@ def _check_early_exclusive_modes(
             or req.policy_matrix
             or req.pin_orphan_project is not None
             or req.unpin_orphan_project is not None
+            or req.pin_service is not None
+            or req.unpin_service is not None
+            or req.list_service_pins
+            or bool(req.exclude_services)
         )
         if has_other:
             return _usage_err("--free-gb uruchom jako osobną akcję")
@@ -244,6 +430,8 @@ def _check_early_exclusive_modes(
             threshold_mb=threshold_mb,
             effective_days=effective_days,
         )
+    if req.budget_seconds is not None:
+        return _usage_err("--budget-seconds wymaga --free-gb")
     pin_actions = sum(
         v is not None and v is not False
         for v in (req.pin_orphan_project, req.unpin_orphan_project, req.list_orphan_pins)
@@ -262,6 +450,10 @@ def _check_early_exclusive_modes(
                 req.docker_stale_services,
                 req.orphaned_projects,
                 req.ollama_old,
+                req.pin_service is not None,
+                req.unpin_service is not None,
+                req.list_service_pins,
+                bool(req.exclude_services),
                 *(_space_flag_map(req).values()),
                 req.days is not None,
                 req.retention is not None,
@@ -272,8 +464,48 @@ def _check_early_exclusive_modes(
         if pin_conflicts:
             return _styled_err("Zarządzanie przypięciami uruchom jako osobną akcję bez --dry-run.")
         return CleanupRouteDecision(kind="orphan_pins", threshold_mb=threshold_mb)
+    service_pin_actions = sum(
+        v is not None and v is not False
+        for v in (req.pin_service, req.unpin_service, req.list_service_pins)
+    )
+    if service_pin_actions > 1:
+        return _styled_err("Wybierz tylko jedną operację: pin, unpin albo listę przypięć usług.")
+    if service_pin_actions:
+        service_pin_conflicts = any(
+            (
+                req.full_analysis,
+                bool(req.services),
+                bool(req.cleanup),
+                req.docker_old,
+                req.docker_all,
+                req.docker_networks,
+                req.docker_stale_services,
+                req.orphaned_projects,
+                req.ollama_old,
+                req.venvs_old,
+                req.policy_matrix,
+                req.pin_orphan_project is not None,
+                req.unpin_orphan_project is not None,
+                req.list_orphan_pins,
+                bool(req.exclude_services),
+                *(_space_flag_map(req).values()),
+                req.days is not None,
+                req.retention is not None,
+                req.hours is not None,
+                req.dry_run,
+            )
+        )
+        if service_pin_conflicts:
+            return _styled_err(
+                "Zarządzanie przypięciami usług uruchom jako osobną akcję bez --dry-run."
+            )
+        return CleanupRouteDecision(kind="service_pins", threshold_mb=threshold_mb)
     if req.full_analysis:
         return CleanupRouteDecision(kind="full_analysis", threshold_mb=threshold_mb)
+    if req.exclude_services and not (
+        req.docker_stale_services or req.cleanup == "docker-stale-services"
+    ):
+        return _usage_err("--exclude-service wymaga --docker-stale-services")
     return None
 
 

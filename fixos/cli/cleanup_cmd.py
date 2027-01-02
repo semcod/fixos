@@ -14,6 +14,8 @@ import math
 import re
 import sys
 import threading
+import time
+from collections.abc import Sequence
 from contextlib import nullcontext, redirect_stdout
 
 import click
@@ -70,7 +72,11 @@ from fixos.core.service_cleanup_usecase import (
     CleanupCliRequest,
     CleanupRouteDecision,
     ServiceCleanupPlan,
+    StaleServicePinError,
+    StaleServicePins,
     execute_service_cleanup,
+    filter_stale_service_candidates,
+    normalize_service_pin_name,
     plan_service_cleanup,
     resolve_cleanup_route,
     verify_service_cleanup_readback,
@@ -1029,28 +1035,58 @@ def _cleanup_docker_stale_services(
     json_output: bool,
     dry_run: bool,
     list_only: bool,
+    *,
+    exclude_services: Sequence[str] = (),
 ) -> None:
     """Interactively disable autostart and optionally stop exact candidates."""
+    import json
+
+    def _emit_error(exc: Exception) -> None:
+        if json_output:
+            click.echo(json.dumps({"success": False, "error": str(exc)}))
+        else:
+            click.echo(click.style(f"Błąd: {exc}", fg="red"))
+
+    try:
+        normalized_excludes = tuple(
+            normalize_service_pin_name(token)
+            for item in exclude_services
+            for token in str(item).split(",")
+            if token.strip()
+        )
+        pinned_names = StaleServicePins().names()
+    except (StaleServicePinError, ValueError) as exc:
+        _emit_error(exc)
+        return
+
     optimizer = DockerStartupOptimizer()
     try:
         scan = optimizer.scan(min_inactive_days=days)
     except (RuntimeError, ValueError) as exc:
-        if json_output:
-            import json
-
-            click.echo(json.dumps({"success": False, "error": str(exc)}))
-        else:
-            click.echo(click.style(f"Błąd: {exc}", fg="red"))
+        _emit_error(exc)
         return
 
-    if json_output:
-        import json
+    eligible, protected = filter_stale_service_candidates(
+        scan["candidates"],
+        pinned_names=pinned_names,
+        exclude_names=normalized_excludes,
+    )
+    scan["candidates"] = eligible
+    scan["pinned_services"] = protected
 
+    if json_output:
         click.echo(json.dumps(scan, indent=2, default=str))
         return
 
-    candidates = scan["candidates"]
+    candidates = eligible
     _display_stale_docker_candidates(candidates, days)
+    if protected:
+        click.echo(click.style("  Chronione przypięciem/wykluczeniem:", fg="green"))
+        for candidate in protected:
+            click.echo(
+                f"    • {candidate['name']} ({candidate.get('short_id', '?')}) — "
+                f"{candidate['protection_reason']}"
+            )
     click.echo(f"  Helpery docker exec w systemie: {scan['docker_exec_helper_count']}")
     _display_savings_summary(scan.get("potential_savings"))
     if not candidates:
@@ -1229,6 +1265,60 @@ def _manage_orphan_pins(
             click.echo(f"  • {record['path']} (od {record['created_at']})")
     else:
         click.echo("Brak trwałych przypięć.")
+
+
+def _manage_service_pins(
+    *,
+    pin_name: str | None,
+    unpin_name: str | None,
+    list_pins: bool,
+    json_output: bool,
+) -> None:
+    """Manage persistent stale-service protection without touching Docker."""
+    import json
+
+    store = StaleServicePins()
+    try:
+        action = "list"
+        changed = False
+        if pin_name is not None:
+            action = "pin"
+            _, changed = store.pin(pin_name)
+        elif unpin_name is not None:
+            action = "unpin"
+            changed = store.unpin(unpin_name)
+        records = store.list()
+    except (StaleServicePinError, ValueError) as exc:
+        if json_output:
+            click.echo(json.dumps({"success": False, "error": str(exc)}))
+        else:
+            click.echo(click.style(f"Błąd: {exc}", fg="red"))
+        return
+    result = {
+        "success": True,
+        "action": action,
+        "changed": changed,
+        "config_path": str(store.path),
+        "pins": records,
+    }
+    if json_output:
+        click.echo(json.dumps(result, indent=2))
+        return
+    if action == "pin":
+        message = (
+            "Dodano trwałe przypięcie usługi." if changed else "Usługa była już przypięta."
+        )
+        click.echo(click.style(message, fg="green"))
+    elif action == "unpin":
+        message = "Usunięto przypięcie usługi." if changed else "Usługa nie była przypięta."
+        click.echo(click.style(message, fg="green" if changed else "yellow"))
+    click.echo(f"Plik konfiguracji: {store.path}")
+    if records:
+        click.echo("Chronione usługi Docker:")
+        for record in records:
+            click.echo(f"  • {record['name']} (od {record['created_at']})")
+    else:
+        click.echo("Brak trwałych przypięć usług.")
 
 
 def _cleanup_orphaned_projects(
@@ -1674,6 +1764,9 @@ def _execute_yes_cleanup(
         _display_dangerous_services(plan["dangerous"])
 
 
+DEFAULT_FREE_TARGET_BUDGET_SECONDS = 90.0
+
+
 def _run_free_target_mode(
     goal_gb: float | None,
     threshold_mb: int,
@@ -1683,6 +1776,7 @@ def _run_free_target_mode(
     *,
     yes: bool = False,
     privileged: bool | None = None,
+    budget_seconds: float | None = None,
 ) -> None:
     """Reclaim disk space in a bounded ladder until ``goal_gb`` is free."""
     import fixos.cli._cleanup_free_target as _free_target
@@ -1691,12 +1785,40 @@ def _run_free_target_mode(
     if goal_gb is None or goal_gb <= 0:
         goal_gb = _free_target.default_free_target_gb("/")
 
+    effective_budget = float(
+        DEFAULT_FREE_TARGET_BUDGET_SECONDS if budget_seconds is None else budget_seconds
+    )
+    deadline = time.monotonic() + max(0.0, effective_budget)
+
+    def _remaining_budget() -> float:
+        return max(0.0, deadline - time.monotonic())
+
+    def _budget_exhausted(name: str) -> TierResult:
+        return TierResult(
+            name,
+            attempted=False,
+            skipped_reason=(
+                f"przekroczono łączny budżet czasu drabiny ({effective_budget:g} s)"
+            ),
+        )
+
+    def _budgeted_tier(name: str, action):
+        def _tier() -> TierResult:
+            if _remaining_budget() <= 0.0:
+                return _budget_exhausted(name)
+            return action()
+
+        return _tier
+
     def _echo(message: str) -> None:
         if not json_output:
             click.echo(message)
 
     def _safe_service_caches() -> TierResult:
-        scan_timeout = float(_free_target.DEFAULT_SERVICE_SCAN_TIMEOUT_SECONDS)
+        rem = _remaining_budget()
+        if rem <= 0.0:
+            return _budget_exhausted("safe-service-caches")
+        scan_timeout = min(float(_free_target.DEFAULT_SERVICE_SCAN_TIMEOUT_SECONDS), rem)
         scan_box: dict[str, object] = {}
 
         def _scan() -> None:
@@ -1782,18 +1904,25 @@ def _run_free_target_mode(
     stale_days = max(1, int(days)) if days is not None else DEFAULT_STATE_OLD_DAYS
 
     def _stale_state_partitions() -> TierResult:
+        rem = _remaining_budget()
+        if rem <= 0.0:
+            return _budget_exhausted(f"state-old-{stale_days}d")
+        state_timeout = min(float(_free_target.DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS), rem)
         _cleanup_state_old(
             json_output=False,
             dry_run=dry_run,
             list_only=False,
             yes=True,
             days=stale_days,
-            stale_timeout=_free_target.DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS,
+            stale_timeout=state_timeout,
         )
         return TierResult(f"state-old-{stale_days}d")
 
     def _unused_projects() -> TierResult:
-        project_timeout = float(_free_target.DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS)
+        rem = _remaining_budget()
+        if rem <= 0.0:
+            return _budget_exhausted(f"projects-unused-{stale_days}d")
+        project_timeout = min(float(_free_target.DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS), rem)
         scan_err: list[Exception] = []
 
         def _scan_projects() -> None:
@@ -1840,13 +1969,19 @@ def _run_free_target_mode(
         return _tier
 
     tiers = [
-        _stale_tmp,
-        _docker_tier(docker_prune_dangling, "docker-dangling"),
-        _docker_tier(
-            lambda: docker_remove_unused_old_images(min_days=min_days),
-            "docker-unused-images",
+        _budgeted_tier("tmp-stale-3d", _stale_tmp),
+        _budgeted_tier(
+            "docker-dangling",
+            _docker_tier(docker_prune_dangling, "docker-dangling"),
         ),
-        _stale_release_caches,
+        _budgeted_tier(
+            "docker-unused-images",
+            _docker_tier(
+                lambda: docker_remove_unused_old_images(min_days=min_days),
+                "docker-unused-images",
+            ),
+        ),
+        _budgeted_tier("stale-release-caches", _stale_release_caches),
     ]
     passwordless_sudo = _free_target.sudo_noninteractive_available() if (privileged is True or (privileged is None and yes)) else False
     include_privileged = privileged is True or (privileged is None and yes and passwordless_sudo)
@@ -1854,22 +1989,31 @@ def _run_free_target_mode(
         interactive = (not yes) and (not passwordless_sudo)
         tiers.extend(
             [
-                lambda: _free_target.journal_vacuum_tier(
-                    dry_run=dry_run, interactive=interactive
+                _budgeted_tier(
+                    "journal-vacuum",
+                    lambda: _free_target.journal_vacuum_tier(
+                        dry_run=dry_run, interactive=interactive
+                    ),
                 ),
-                lambda: _free_target.snap_old_tier(
-                    dry_run=dry_run, interactive=interactive
+                _budgeted_tier(
+                    "snap-old",
+                    lambda: _free_target.snap_old_tier(
+                        dry_run=dry_run, interactive=interactive
+                    ),
                 ),
-                lambda: _free_target.syslog_rotations_tier(
-                    dry_run=dry_run, interactive=interactive
+                _budgeted_tier(
+                    "syslog-rotations",
+                    lambda: _free_target.syslog_rotations_tier(
+                        dry_run=dry_run, interactive=interactive
+                    ),
                 ),
             ]
         )
     tiers.extend(
         [
-            _stale_state_partitions,
-            _safe_service_caches,
-            _unused_projects,
+            _budgeted_tier(f"state-old-{stale_days}d", _stale_state_partitions),
+            _budgeted_tier("safe-service-caches", _safe_service_caches),
+            _budgeted_tier(f"projects-unused-{stale_days}d", _unused_projects),
         ]
     )
     _echo(
@@ -1926,6 +2070,7 @@ def _run_free_target_mode(
             json.dumps(
                 {
                     "goal_gb": goal_gb,
+                    "budget_seconds": effective_budget,
                     "goal_reached": report.goal_reached,
                     "started_free_gb": round(report.started_free_bytes / 1024**3, 2),
                     "ended_free_gb": round(report.ended_free_bytes / 1024**3, 2),
@@ -2124,6 +2269,50 @@ def _run_free_target_mode(
     is_flag=True,
     default=False,
     help="Pokaż katalogi Compose chronione przed czyszczeniem osieroconych obciążeń",
+)
+@click.option(
+    "--pin-service",
+    "pin_service",
+    metavar="NAME",
+    default=None,
+    help=(
+        "Trwale chroń krytyczny kontener/usługę Docker przed wyborem w "
+        "--docker-stale-services; nie zmienia Dockera"
+    ),
+)
+@click.option(
+    "--unpin-service",
+    "unpin_service",
+    metavar="NAME",
+    default=None,
+    help="Usuń trwałą ochronę usługi Docker z listy przypięć",
+)
+@click.option(
+    "--list-service-pins",
+    "list_service_pins",
+    is_flag=True,
+    default=False,
+    help="Pokaż usługi Docker chronione przed --docker-stale-services",
+)
+@click.option(
+    "--exclude-service",
+    "exclude_services",
+    multiple=True,
+    metavar="NAME",
+    help=(
+        "Jednorazowo wyklucz usługę/kontener Docker (można powtarzać lub rozdzielać przecinkiem) "
+        "z --docker-stale-services"
+    ),
+)
+@click.option(
+    "--budget-seconds",
+    "budget_seconds",
+    default=None,
+    type=float,
+    help=(
+        f"Łączny budżet czasu drabiny --free-gb w sekundach "
+        f"(domyślnie {DEFAULT_FREE_TARGET_BUDGET_SECONDS:g} s)"
+    ),
 )
 @click.option(
     "--process-hours",
@@ -2416,6 +2605,11 @@ def cleanup_services(
     pin_orphan_project,
     unpin_orphan_project,
     list_orphan_pins,
+    pin_service,
+    unpin_service,
+    list_service_pins,
+    exclude_services,
+    budget_seconds,
     process_hours,
     ollama_old,
     docker_volumes,
@@ -2534,6 +2728,11 @@ def cleanup_services(
         pin_orphan_project=pin_orphan_project,
         unpin_orphan_project=unpin_orphan_project,
         list_orphan_pins=list_orphan_pins,
+        pin_service=pin_service,
+        unpin_service=unpin_service,
+        list_service_pins=list_service_pins,
+        exclude_services=tuple(exclude_services),
+        budget_seconds=budget_seconds,
         process_hours=process_hours,
         ollama_old=ollama_old,
         docker_volumes=docker_volumes,
@@ -2741,6 +2940,13 @@ def _dispatch_cleanup_route(req: CleanupCliRequest, route: CleanupRouteDecision)
                 "Cel musi być skończoną liczbą nieujemną",
                 param_hint="--free-gb",
             )
+        if req.budget_seconds is not None and (
+            not math.isfinite(req.budget_seconds) or req.budget_seconds <= 0
+        ):
+            raise click.BadParameter(
+                "Budżet czasu musi być skończoną liczbą dodatnią",
+                param_hint="--budget-seconds",
+            )
         goal_gb = (
             float(req.free_gb)
             if (req.free_gb is not None and req.free_gb > 0)
@@ -2750,6 +2956,8 @@ def _dispatch_cleanup_route(req: CleanupCliRequest, route: CleanupRouteDecision)
         if req.yes or req.privileged is not None:
             free_target_kwargs["yes"] = req.yes
             free_target_kwargs["privileged"] = req.privileged
+        if req.budget_seconds is not None:
+            free_target_kwargs["budget_seconds"] = req.budget_seconds
         _run_free_target_mode(
             goal_gb=goal_gb,
             threshold_mb=route.threshold_mb,
@@ -2765,13 +2973,26 @@ def _dispatch_cleanup_route(req: CleanupCliRequest, route: CleanupRouteDecision)
             list_pins=req.list_orphan_pins,
             json_output=req.json_output,
         )
+    elif route.kind == "service_pins":
+        _manage_service_pins(
+            pin_name=req.pin_service,
+            unpin_name=req.unpin_service,
+            list_pins=req.list_service_pins,
+            json_output=req.json_output,
+        )
     elif route.kind == "full_analysis":
         _cleanup_full_system(req.json_output, req.dry_run)
     elif route.kind == "space_action":
         _dispatch_space_action(req, route)
     elif route.kind == "docker_stale_services":
         days_val = int(eff) if eff is not None else DEFAULT_DOCKER_STALE_SERVICE_DAYS
-        _cleanup_docker_stale_services(days_val, req.json_output, req.dry_run, req.list_only)
+        _cleanup_docker_stale_services(
+            days_val,
+            req.json_output,
+            req.dry_run,
+            req.list_only,
+            exclude_services=req.exclude_services,
+        )
     elif route.kind == "orphaned_projects":
         days_val = int(eff) if eff is not None else DEFAULT_ORPHANED_PROJECT_DAYS
         _cleanup_orphaned_projects(
