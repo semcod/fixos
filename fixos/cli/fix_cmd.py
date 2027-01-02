@@ -12,6 +12,7 @@ import click
 
 from fixos.agent.autonomous import AgentReport, run_autonomous_session
 from fixos.agent.hitl import run_hitl_session
+from fixos.cli._cleanup_free_target import default_free_target_gb
 from fixos.cli.output_formatter import OutputFormatter
 from fixos.cli.shared import BANNER, add_common_options, add_shared_options
 from fixos.config import FixOsConfig, interactive_provider_setup
@@ -469,7 +470,7 @@ def _format_memory_rank_line(entry: dict[str, Any], fmt_bytes) -> str:
     "--free-gb",
     type=click.FloatRange(min=0.0, min_open=True),
     default=None,
-    help="Minimalny cel wolnego miejsca w / (domyślnie 3% dysku, od 10 do 50 GB); raportuj, gdy bezpieczne czyszczenie go nie osiągnie",
+    help="Minimalny cel wolnego miejsca w / (domyślnie 5% dysku, min. 10 GB — zgodne z progiem 95% hostguard); raportuj, gdy bezpieczne czyszczenie go nie osiągnie",
 )
 @click.option(
     "--journal/--no-journal",
@@ -704,20 +705,41 @@ def auto_cmd(
     tmp_days = parse_retention_days(retention, default_days=1.0)
     steps_executed: list[str] = []
     service_scan_warnings: list[str] = []
-    if free_gb is None:
-        # Ten GB is enough for a small disk, but on a 2 TB disk it means 99.5% full.
-        free_gb = min(max(shutil.disk_usage("/").total * 0.03 / 1024**3, 10.0), 50.0)
-    target_free_bytes = int(free_gb * 1024**3)
+    default_target_used = free_gb is None
+    if default_target_used:
+        # Align the default target with the hostguard 5% storage floor (no 50 GB cap)
+        # using the already-captured root disk capacity so we do not re-query disk_usage.
+        free_gb = default_free_target_gb("/", total_disk_bytes=before_usage.total)
+    target_free_bytes = math.ceil(free_gb * 1024**3)
     current_free_bytes = before_free_bytes
+    before_disk_pressure = (
+        before_usage.total > 0
+        and (before_usage.total - before_free_bytes) * 100
+        >= before_usage.total * DISK_USAGE_CRITICAL
+    )
 
     def needs_cleanup() -> bool:
         # A dry run previews the selected stages even when the target is met.
-        return dry_run or current_free_bytes < target_free_bytes
+        # When using the default target, never skip while / is at >= DISK_USAGE_CRITICAL (95%).
+        if dry_run:
+            return True
+        if current_free_bytes < target_free_bytes:
+            return True
+        return (
+            default_target_used
+            and before_usage.total > 0
+            and (before_usage.total - current_free_bytes) * 100
+            >= before_usage.total * DISK_USAGE_CRITICAL
+        )
 
     # A real run skips every disk stage when the target is already met; say so,
     # so a preview listing stages is never mistaken for work that will happen.
     cleanup_skipped_reason = (
-        "target_met" if disc and before_free_bytes >= target_free_bytes else None
+        "target_met"
+        if disc
+        and before_free_bytes >= target_free_bytes
+        and not (default_target_used and before_disk_pressure)
+        else None
     )
     if cleanup_skipped_reason and not json_output:
         click.echo(

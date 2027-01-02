@@ -1,0 +1,87 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-289",
+  "summary": "fixos: align auto and --free-gb disk free-space target with hostguard 5% floor (PLF-44919)",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-289/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_free_target.py",
+    "fixos/cli/cleanup_cmd.py",
+    "fixos/cli/fix_cmd.py",
+    "tests/unit/test_auto_target_and_problems.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "c695f417e1deab07cccc480c0cfdcda50c30c1ba",
+    "targetBranch": "main",
+    "outcome": "Without an explicit numeric --free-gb value, fixos auto and fixos cleanup --free-gb target max(5% of root disk, 10 GiB) aligned with the hostguard 95% threshold (no 50 GB cap), and fixos auto never skips disk cleanup with target_met while reporting >=95% disk pressure.",
+    "nonGoals": [
+      "Change cleanup stage safety boundaries or deletion policies.",
+      "Change explicit numeric --free-gb overrides.",
+      "Wire ephemeral image or buildx tiers into --free-gb (tracked separately)."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 35,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Expose shared default_free_target_gb() and total_bytes() helpers in fixos/cli/_cleanup_free_target.py derived from DISK_USAGE_CRITICAL (100 - 95 = 5%), with DEFAULT_FREE_TARGET_GB = 10.0 as the small-disk minimum and no upper cap. Reuse this helper in fixos auto (passing already-captured disk capacity) and in fixos cleanup --free-gb (when value is omitted or None/<=0).",
+      "components": [
+        {
+          "name": "cli",
+          "paths": [
+            "fixos/cli/_cleanup_free_target.py",
+            "fixos/cli/fix_cmd.py",
+            "fixos/cli/cleanup_cmd.py",
+            "tests/unit/test_auto_target_and_problems.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest tests/unit/test_auto_target_and_problems.py tests/unit/test_cleanup_free_target.py tests/unit/test_auto_cleanup.py tests/unit/test_release_stores.py tests/unit/test_service_cleanup_usecase.py"
+        ],
+        "evidence": "Disks of 100, 1900, 2012, and 8000 GiB plus OSError fallback are tested for both fixos auto and fixos cleanup --free-gb."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "fixos auto runs stages when free space is at or below the 5% hostguard floor (51 GiB and 95 GiB on 1900 GiB disk) instead of skipping with target_met; governance and Wellman checks pass."
+      }
+    ]
+  }
+}

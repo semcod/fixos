@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import time
 from collections.abc import Callable, Iterable
@@ -29,9 +30,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from fixos.constants import DISK_USAGE_CRITICAL
 from fixos.diagnostics.docker_image_refs import ImageRefsUnknown, image_prune_args
 
 DEFAULT_FREE_TARGET_GB = 10.0
+DEFAULT_FREE_TARGET_PERCENT = float(100 - DISK_USAGE_CRITICAL)
 DEFAULT_RELEASE_CACHE_MIN_DAYS = 7.0
 DEFAULT_DOCKER_IMAGE_MIN_DAYS = 14.0
 DOCKER_CALL_TIMEOUT_SECONDS = 30
@@ -73,6 +76,35 @@ def free_bytes(path: str | Path = "/") -> int:
     except OSError:
         return 0
     return stat.f_bavail * stat.f_frsize
+
+
+def total_bytes(path: str | Path = "/") -> int:
+    """Return total bytes on the filesystem containing ``path`` (0 on error)."""
+    try:
+        return shutil.disk_usage(str(path)).total
+    except OSError:
+        return 0
+
+
+def default_free_target_gb(
+    path: str | Path = "/",
+    *,
+    total_disk_bytes: int | None = None,
+    min_gb: float = DEFAULT_FREE_TARGET_GB,
+    floor_percent: float = DEFAULT_FREE_TARGET_PERCENT,
+) -> float:
+    """Return the default free-space target in GiB aligned with the hostguard 5% floor.
+
+    Computes ``max(total * floor_percent / 100 / 1024**3, min_gb)`` with no upper
+    cap so large disks (~1.9-2.0 TiB) target ~95-100.6 GiB instead of capping at
+    50 GB or 10 GB. Falls back to ``min_gb`` when disk capacity is unavailable.
+    """
+    if total_disk_bytes is None:
+        total_disk_bytes = total_bytes(path)
+    if total_disk_bytes <= 0:
+        return float(min_gb)
+    floor_gb = (total_disk_bytes * (floor_percent / 100.0)) / (1024**3)
+    return max(floor_gb, float(min_gb))
 
 
 def find_stale_release_caches(
@@ -457,7 +489,7 @@ def docker_remove_unused_old_images(
 
 
 def run_free_target_ladder(
-    goal_gb: float,
+    goal_gb: float | None = None,
     *,
     tiers: list[Callable[[], TierResult]],
     free_fn: Callable[[], int] = lambda: free_bytes("/"),
@@ -466,10 +498,14 @@ def run_free_target_ladder(
 ) -> LadderReport:
     """Run tiers in order, stopping once free space reaches ``goal_gb``.
 
-    Tiers are callables returning :class:`TierResult`. Measure the observed
-    change around an executing tier. Simulated or skipped tiers cannot
-    reclaim space, though the host's available capacity can still change.
+    When ``goal_gb`` is ``None``, defaults to :func:`default_free_target_gb`
+    aligned with the hostguard 5% storage floor. Tiers are callables returning
+    :class:`TierResult`. Measure the observed change around an executing tier.
+    Simulated or skipped tiers cannot reclaim space, though the host's
+    available capacity can still change.
     """
+    if goal_gb is None:
+        goal_gb = default_free_target_gb("/")
     report = LadderReport(
         goal_bytes=int(goal_gb * 1024**3),
         started_free_bytes=free_fn(),

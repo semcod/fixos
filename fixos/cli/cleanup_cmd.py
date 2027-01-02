@@ -10,6 +10,7 @@ Sub-modules (split from the original monolith):
   _cleanup_space.py   – Disk-space reclaim (snap revs, journal, cache, VM/IDE)
 """
 
+import math
 import re
 import sys
 import threading
@@ -29,6 +30,7 @@ from fixos.cli._cleanup_docker_volumes import _cleanup_docker_volumes
 from fixos.cli._cleanup_flatpak import _cleanup_flatpak_detailed
 from fixos.cli._cleanup_free_target import (
     TierResult,
+    default_free_target_gb,
     docker_prune_dangling,
     docker_remove_unused_old_images,
     find_stale_release_caches,
@@ -1673,7 +1675,7 @@ def _execute_yes_cleanup(
 
 
 def _run_free_target_mode(
-    goal_gb: float,
+    goal_gb: float | None,
     threshold_mb: int,
     json_output: bool,
     dry_run: bool,
@@ -1685,6 +1687,9 @@ def _run_free_target_mode(
     """Reclaim disk space in a bounded ladder until ``goal_gb`` is free."""
     import fixos.cli._cleanup_free_target as _free_target
     from fixos.cli._cleanup_free_target import DEFAULT_DOCKER_IMAGE_MIN_DAYS
+
+    if goal_gb is None or goal_gb <= 0:
+        goal_gb = _free_target.default_free_target_gb("/")
 
     def _echo(message: str) -> None:
         if not json_output:
@@ -1965,10 +1970,13 @@ def _run_free_target_mode(
     "--target-free-gb",
     "free_gb",
     default=None,
+    is_flag=False,
+    flag_value=0.0,
     type=float,
     help=(
         "Czyść schodząc po bezpiecznych szczeblach aż do osiągnięcia "
-        "N GB wolnego miejsca (domyślnie 10). Uruchamiaj jako osobną akcję"
+        "N GB wolnego miejsca (bez wartości: domyślnie 5% dysku, min. 10 GB — "
+        "próg hostguard). Uruchamiaj jako osobną akcję"
     ),
 )
 @click.option(
@@ -2463,6 +2471,7 @@ def cleanup_services(
       fixos cleanup -s docker,ollama  # tylko Docker i Ollama
       fixos cleanup --list              # tylko lista, bez czyszczenia
       fixos cleanup --yes               # bez pytań: wszystkie bezpieczne
+      fixos cleanup --free-gb           # czyść schodami do domyślnego progu 5% dysku (min. 10 GB)
       fixos cleanup --free-gb 10        # czyść schodami aż do 10 GB wolnego
       fixos cleanup --free-gb 10 --dry-run # tylko symulacja drabiny
       fixos cleanup -c docker --dry-run  # tylko cache buildów >7 dni
@@ -2727,12 +2736,22 @@ def _dispatch_cleanup_route(req: CleanupCliRequest, route: CleanupRouteDecision)
             path=req.projects_path,
         )
     elif route.kind == "free_target":
+        if req.free_gb is not None and (not math.isfinite(req.free_gb) or req.free_gb < 0):
+            raise click.BadParameter(
+                "Cel musi być skończoną liczbą nieujemną",
+                param_hint="--free-gb",
+            )
+        goal_gb = (
+            float(req.free_gb)
+            if (req.free_gb is not None and req.free_gb > 0)
+            else default_free_target_gb("/")
+        )
         free_target_kwargs: dict[str, object] = {}
         if req.yes or req.privileged is not None:
             free_target_kwargs["yes"] = req.yes
             free_target_kwargs["privileged"] = req.privileged
         _run_free_target_mode(
-            goal_gb=float(req.free_gb or 0.0),
+            goal_gb=goal_gb,
             threshold_mb=route.threshold_mb,
             json_output=req.json_output,
             dry_run=req.dry_run,
