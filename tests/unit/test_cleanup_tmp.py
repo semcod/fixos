@@ -414,3 +414,17 @@ def test_scan_tmp_recognizes_a_large_finished_test_directory(tmp_path):
     os.utime(run.parent, (time.time() - 48 * 3600,) * 2)
 
     assert _names(tmp_path) == {"heyasa-pytest-1"}
+
+
+def test_short_retention_keeps_a_directory_with_fresh_files_inside(tmp_path):
+    """A cutoff of hours must not trust the date of the directory alone."""
+    hour = 3600
+    now = time.time()
+    for name, nested_age in (("active", 1), ("finished", 9)):
+        nested = tmp_path / name / "deep"
+        nested.mkdir(parents=True)
+        (nested / "file").write_text("x")
+        for path in (nested / "file", nested, tmp_path / name):
+            age = nested_age if path.name == "file" else 9
+            os.utime(path, (now - age * hour, now - age * hour))
+    assert [c["name"] for c in space._scan_tmp(days=0.25, tmp_dir=tmp_path)] == ["finished"]

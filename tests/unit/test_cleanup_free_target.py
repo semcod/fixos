@@ -20,6 +20,7 @@ from fixos.cli._cleanup_free_target import (
     remove_release_caches,
     run_free_target_ladder,
 )
+from fixos.diagnostics import quick_snapshot
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +34,8 @@ def _no_real_docker_tiers(monkeypatch):
     monkeypatch.setattr(
         cleanup_cmd, "docker_buildcache_tier", lambda **_: TierResult("docker-buildcache")
     )
+    # Results must not depend on how full the real /tmp is.
+    monkeypatch.setattr(quick_snapshot, "tmp_inode_pressure_percent", lambda: 10.0)
 
 
 # ── free_bytes ────────────────────────────────────────────────────────────
@@ -1348,3 +1351,25 @@ def test_docker_buildcache_does_not_start_a_prune_without_time(monkeypatch):
     monkeypatch.setattr(target, "docker_call", lambda *_a: pytest.fail("no time left"))
     res = target.docker_buildcache_tier(timeout=0)
     assert res.attempted is False and "skończył się czas" in res.skipped_reason
+
+
+@pytest.mark.parametrize(
+    ("percent", "days", "tier"),
+    [(None, 3, "tmp-stale-3d"), (84, 3, "tmp-stale-3d"), (91, 0.25, "tmp-stale-6h"), (99, 2 / 24, "tmp-stale-2h")],
+)
+def test_free_target_shortens_tmp_retention_under_inode_pressure(monkeypatch, percent, days, tier):
+    seen = []
+    monkeypatch.setattr(quick_snapshot, "tmp_inode_pressure_percent", lambda: percent)
+    monkeypatch.setattr(cleanup_cmd, "_cleanup_tmp", lambda *_a, **k: seen.append(k["days"]))
+
+    class OnlyFirstTier(Exception):
+        pass
+
+    def first_tier(_goal, *, tiers, **_kwargs):
+        seen.append(tiers[0]().name)
+        raise OnlyFirstTier
+
+    monkeypatch.setattr(cleanup_cmd, "run_free_target_ladder", first_tier)
+    with pytest.raises(OnlyFirstTier):
+        cleanup_cmd._run_free_target_mode(10, 100, False, True, None)
+    assert seen == [days, tier]
