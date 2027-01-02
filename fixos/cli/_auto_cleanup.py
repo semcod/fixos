@@ -10,6 +10,7 @@ from pathlib import Path
 
 import click
 
+from fixos.diagnostics import browser_scratch
 from fixos.diagnostics.docker_image_refs import ImageRefsUnknown, image_prune_args
 
 # Keep installations, local repositories, model weights and application state out.
@@ -51,6 +52,7 @@ _PROTECTED_DOCKER_TOKENS = frozenset(
         "pinned",
     }
 )
+BROWSER_SCRATCH = "google-chrome-headless/scoped_dir*"
 _TOKEN_SPLIT_RE = re.compile(r"[/:\-_.]+")
 
 
@@ -175,7 +177,27 @@ def _scan_cache_candidates(
             protected.append({**entry, "note": "w użyciu", "reason": "active_process"})
         else:
             removable.append(entry)
+    profiles = browser_scratch.scan(home, proc=proc)
+    if profiles:
+        # One row for all of them: a host can have thousands.
+        removable.append(
+            {
+                "path": BROWSER_SCRATCH,
+                "description": f"porzucone profile Chrome bez okna ({len(profiles)})",
+                "size_bytes": sum(item["size_bytes"] for item in profiles),
+                "note": "nieużywane od doby, bez haseł i ciasteczek",
+            }
+        )
     return removable, protected
+
+
+def _remove_browser_scratch(home: Path) -> None:
+    removed, freed, errors = browser_scratch.remove(home)
+    click.echo(f"  {BROWSER_SCRATCH}: usunięto {removed} katalogów, {freed / 10**9:.1f} GB")
+    for error in errors[:5]:
+        click.echo(f"  pominięto ({error})")
+    if len(errors) > 5:
+        click.echo(f"  … i {len(errors) - 5} innych błędów")
 
 
 def additional_cache_candidates(
@@ -218,13 +240,21 @@ def cleanup_additional_caches(*, dry_run: bool, yes: bool) -> None:
     )
     if dry_run:
         _show_dry_run_commands(
-            [["rm", "-rf", str(candidates[i]["path"])] for i in selected]
+            [
+                ["rm", "-rf", str(candidates[i]["path"])]
+                for i in selected
+                if candidates[i]["path"] != BROWSER_SCRATCH
+            ]
         )
         return
     if not selected or (not yes and not _confirm_remove()):
         return
     for index in selected:
         path = candidates[index]["path"]
+        if path == BROWSER_SCRATCH:
+            # Scans again, so a profile that is in use by now stays.
+            _remove_browser_scratch(home)
+            continue
         # Revalidate immediately before deletion, including all ancestors.
         if not cache_path_allowed(home, path):
             click.echo(f"  {path}: pominięto (zmiana ścieżki lub punkt montowania)")

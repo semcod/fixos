@@ -1,0 +1,103 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-281",
+  "summary": "Remove abandoned headless Chrome profiles",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-281/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_auto_cleanup.py",
+    "fixos/diagnostics/browser_scratch.py",
+    "tests/unit/test_browser_scratch.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "6abbf909349babe558265079b35708c687f17e35",
+    "targetBranch": "main",
+    "outcome": "fixos auto and the MCP cleanup remove profiles that headless Chrome abandoned in ~/.config and ~/.cache, as one row with the count and the size.",
+    "nonGoals": [
+      "Delete profiles younger than a day, in use, or with saved passwords or cookies.",
+      "Change the default free space target of fixos auto.",
+      "Touch normal browser profiles."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add a diagnostics module with scan and remove, and one aggregated row in the additional cache step.",
+      "components": [
+        {
+          "name": "diagnostics",
+          "paths": [
+            "fixos/diagnostics/browser_scratch.py",
+            "tests/unit/test_browser_scratch.py"
+          ]
+        },
+        {
+          "name": "cli",
+          "paths": [
+            "fixos/cli/_auto_cleanup.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit. Removed profiles cannot be restored."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_browser_scratch.py"
+        ],
+        "evidence": "Old profiles of both roots are found with their size; recent and foreign names stay."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_browser_scratch.py"
+        ],
+        "evidence": "A profile that a process names or keeps open stays with its cache, and nothing is offered when processes cannot be read."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_browser_scratch.py"
+        ],
+        "evidence": "Saved passwords, cookies and unreadable account databases stay; links are never followed."
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_browser_scratch.py tests/unit/test_auto_cleanup.py"
+        ],
+        "evidence": "A dry run removes nothing; a real run scans again and reports the count."
+      }
+    ]
+  }
+}
