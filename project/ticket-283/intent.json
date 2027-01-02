@@ -1,0 +1,100 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-283",
+  "summary": "Remove superseded program releases that nothing uses",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-283/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/_cleanup_releases.py",
+    "fixos/cli/cleanup_cmd.py",
+    "fixos/core/service_cleanup_usecase.py",
+    "fixos/diagnostics/release_stores.py",
+    "tests/unit/test_release_stores.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "9c75bb53d11b230b4e41aa6d1f296a3434837d7c",
+    "targetBranch": "main",
+    "outcome": "fixos lists program releases that nothing names and removes them in one store that the user chooses.",
+    "nonGoals": [
+      "Remove releases without an explicit store.",
+      "Search databases for references.",
+      "Run as a part of fixos auto."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Search references widely and fail closed, because age does not prove that a release is unused.",
+      "components": [
+        {
+          "name": "diagnostics",
+          "paths": [
+            "fixos/diagnostics/release_stores.py",
+            "tests/unit/test_release_stores.py"
+          ]
+        },
+        {
+          "name": "cli",
+          "paths": [
+            "fixos/cli/_cleanup_releases.py",
+            "fixos/cli/cleanup_cmd.py",
+            "fixos/core/service_cleanup_usecase.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_release_stores.py"
+        ],
+        "evidence": "Each kind of reference keeps its release."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_release_stores.py"
+        ],
+        "evidence": "Missing and ambiguous choices are refused."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python3 -m pytest -q tests/unit/test_release_stores.py"
+        ],
+        "evidence": "A failed or late search stops the command."
+      }
+    ]
+  }
+}
