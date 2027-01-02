@@ -31,7 +31,11 @@ from datetime import datetime
 from pathlib import Path
 
 from fixos.constants import DISK_USAGE_CRITICAL
-from fixos.diagnostics.docker_image_refs import ImageRefsUnknown, image_prune_args
+from fixos.diagnostics.docker_image_refs import (
+    ImageRefsUnknown,
+    _container_refs,
+    image_prune_args,
+)
 
 DEFAULT_FREE_TARGET_GB = 10.0
 DEFAULT_FREE_TARGET_PERCENT = float(100 - DISK_USAGE_CRITICAL)
@@ -53,6 +57,7 @@ class TierResult:
     skipped_reason: str | None = None
     bytes_freed: int = 0
     note: str = ""
+    estimated_bytes: int | None = None
 
 
 @dataclass
@@ -220,8 +225,31 @@ def _docker_used_image_refs(timeout: int) -> tuple[set[str], set[str]] | None:
     return used_ids, used_names
 
 
-def docker_prune_dangling(timeout: int = DOCKER_CALL_TIMEOUT_SECONDS) -> TierResult:
+def docker_prune_dangling(
+    timeout: int = DOCKER_CALL_TIMEOUT_SECONDS, *, dry_run: bool = False
+) -> TierResult:
     """Prune dangling images, dangling build cache, and old build cache (no volumes)."""
+    if dry_run:
+        ok, out = docker_call(
+            ["images", "--no-trunc", "-f", "dangling=true", "--format", "{{.ID}}\t{{.Size}}"],
+            timeout,
+        )
+        if not ok:
+            return TierResult("docker-dangling", attempted=False, skipped_reason=out)
+        total = 0
+        count = 0
+        for line in out.splitlines():
+            parts = line.split("\t")
+            if len(parts) == 2:
+                total += _parse_docker_size_bytes(parts[1])
+                count += 1
+        if not count:
+            return TierResult("docker-dangling", note="szacunkowo: brak wiszących obrazów")
+        return TierResult(
+            "docker-dangling",
+            note=f"szacunkowo ~{total / 1000**3:.2f} GB wiszących obrazów ({count} szt.)",
+            estimated_bytes=total,
+        )
     try:
         args, kept = image_prune_args(timeout=timeout)
     except ImageRefsUnknown as exc:
@@ -239,67 +267,60 @@ def docker_prune_dangling(timeout: int = DOCKER_CALL_TIMEOUT_SECONDS) -> TierRes
 
 
 def docker_remove_ephemeral_unused_images(
-    timeout: int = DOCKER_CALL_TIMEOUT_SECONDS,
+    timeout: int = DOCKER_CALL_TIMEOUT_SECONDS, *, dry_run: bool = False
 ) -> TierResult:
     """Remove strictly allowlisted 0-reference ephemeral/qualification Docker images."""
     from fixos.cli._auto_cleanup import is_ephemeral_docker_image_tag
 
-    used = _docker_used_image_refs(timeout)
-    if used is None:
-        return TierResult(
-            "docker-ephemeral-images", attempted=False, skipped_reason="docker unavailable"
-        )
-    used_ids, used_names = used
-    expanded_ids: set[str] = set()
-    for uid in used_ids:
-        expanded_ids.add(uid)
-        expanded_ids.add(uid[:12])
-        expanded_ids.add(f"sha256:{uid}")
-    if used_names:
-        ok_insp, out_insp = docker_call(
-            ["image", "inspect", "--format", "{{.Id}}", *sorted(used_names)], timeout
-        )
-        if not ok_insp:
-            return TierResult(
-                "docker-ephemeral-images",
-                attempted=False,
-                skipped_reason="failed to resolve in-use container image IDs",
-            )
-        for line in out_insp.splitlines():
-            iid = line.strip()
-            if not iid:
-                continue
-            bare = iid.split(":", 1)[1] if iid.startswith("sha256:") else iid
-            expanded_ids.update({iid, bare, bare[:12]})
+    try:
+        used_ids, named = _container_refs(timeout)
+    except ImageRefsUnknown as exc:
+        return TierResult("docker-ephemeral-images", attempted=False, skipped_reason=str(exc))
     ok, out = docker_call(
-        ["images", "--no-trunc", "--format", "{{.ID}}\t{{.Repository}}:{{.Tag}}"],
+        [
+            "images",
+            "--no-trunc",
+            "--format",
+            "{{.ID}}\t{{.Repository}}:{{.Tag}}\t{{.Size}}",
+        ],
         timeout,
     )
     if not ok:
         return TierResult("docker-ephemeral-images", attempted=False, skipped_reason=out)
     candidates: list[str] = []
+    estimated = 0
     seen: set[str] = set()
     for line in out.splitlines():
-        if "\t" not in line:
+        parts = [p.strip() for p in line.split("\t")]
+        if len(parts) < 2:
             continue
-        image_id, repo_tag = (p.strip() for p in line.split("\t", 1))
-        bare = image_id.split(":", 1)[1] if image_id.startswith("sha256:") else image_id
-        if (
-            image_id in expanded_ids
-            or bare in expanded_ids
-            or bare[:12] in expanded_ids
-            or repo_tag in used_names
-        ):
+        image_id, repo_tag = parts[0], parts[1]
+        # A service may start an image that only its arguments or environment name.
+        if image_id in used_ids or image_id in named or repo_tag in named:
             continue
         if repo_tag not in seen and is_ephemeral_docker_image_tag(repo_tag):
             seen.add(repo_tag)
             candidates.append(repo_tag)
+            if len(parts) >= 3:
+                estimated += _parse_docker_size_bytes(parts[2])
     if not candidates:
         return TierResult("docker-ephemeral-images")
+    if dry_run:
+        return TierResult(
+            "docker-ephemeral-images",
+            note=(
+                f"szacunkowo ~{estimated / 1000**3:.2f} GB efemerycznych obrazów "
+                f"({len(candidates)} szt.)"
+            ),
+            estimated_bytes=estimated,
+        )
     ok_rmi, out_rmi = docker_call(["rmi", *candidates], timeout)
     if not ok_rmi:
+        detail = (out_rmi or "docker rmi failed").strip()[:400]
         return TierResult(
-            "docker-ephemeral-images", attempted=False, skipped_reason=out_rmi[:200]
+            "docker-ephemeral-images",
+            attempted=False,
+            skipped_reason=detail,
         )
     return TierResult(
         "docker-ephemeral-images", note=f"removed {len(candidates)} ephemeral images"
@@ -396,6 +417,8 @@ def _docker_pullable_image_ids(image_ids: list[str], timeout: int) -> set[str]:
 def docker_remove_unused_old_images(
     min_days: float = DEFAULT_DOCKER_IMAGE_MIN_DAYS,
     timeout: int = DOCKER_CALL_TIMEOUT_SECONDS,
+    *,
+    dry_run: bool = False,
 ) -> TierResult:
     """Remove old images that no container references and a registry can provide.
 
@@ -448,8 +471,19 @@ def docker_remove_unused_old_images(
             younger_unused += 1
             younger_bytes += sizes.get(image_id, 0)
     pullable = _docker_pullable_image_ids(old, timeout) if old else set()
+    if dry_run:
+        estimated = sum(sizes.get(image_id, 0) for image_id in old if image_id in pullable)
+        return TierResult(
+            tier,
+            note=(
+                f"szacunkowo ~{estimated / 1024**3:.2f} GB starych nieużywanych obrazów "
+                f"({sum(1 for image_id in old if image_id in pullable)} szt.)"
+            ),
+            estimated_bytes=estimated,
+        )
     removed = refused = 0
     local_only_bytes = 0
+    last_error = ""
     for image_id in old:
         if image_id not in pullable:
             local_only_bytes += sizes.get(image_id, 0)
@@ -459,6 +493,7 @@ def docker_remove_unused_old_images(
             removed += 1
             continue
         refused += 1
+        last_error = (out or "docker rmi failed").strip()[:240]
         if "timed out" in out:
             break  # A busy daemon would make every further image wait as long.
     local_only = len(old) - len(pullable)
@@ -483,9 +518,65 @@ def docker_remove_unused_old_images(
         parts_note.append(
             f"pominięto młodszych nieużywanych obrazów: {younger_unused} (~{younger_bytes / 1024**3:.1f} GB)"
         )
+    if refused and last_error:
+        parts_note.append(f"ostatni błąd rmi: {last_error}")
     if (younger_bytes + local_only_bytes) >= 1024**3:
         parts_note.append("sprawdź: docker system df")
     return TierResult(tier, note=", ".join(parts_note))
+
+
+def docker_buildcache_tier(
+    timeout: float = DOCKER_CALL_TIMEOUT_SECONDS, *, dry_run: bool = False
+) -> TierResult:
+    """Prune every buildx builder cache within ``timeout`` seconds, or only estimate it.
+
+    Dangling images belong to :func:`docker_prune_dangling`; counting them here
+    too would report the same bytes twice.
+    """
+    from fixos.cli import _cleanup_space as space
+
+    tier = "docker-buildcache"
+    deadline = time.monotonic() + timeout
+    scan = space._docker_buildcache_scan()
+    if scan.get("error"):
+        return TierResult(tier, attempted=False, skipped_reason=str(scan["error"])[:200])
+    builders = [t for t in scan.get("targets") or [] if t.get("kind") == "builder"]
+    if not builders:
+        return TierResult(tier)
+    if dry_run:
+        known = [t["reclaimable_bytes"] for t in builders if t.get("reclaimable_bytes") is not None]
+        estimated = sum(known)
+        return TierResult(
+            tier,
+            note=(
+                f"szacunkowo ~{estimated / 1000**3:.2f} GB cache buildx "
+                f"(rozmiar znany dla {len(known)} z {len(builders)} builderów)"
+            ),
+            estimated_bytes=estimated,
+        )
+    pruned = 0
+    errors: list[str] = []
+    for target in builders:
+        name = str(target["name"])
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            errors.append(f"{name}: pominięto, skończył się czas")
+            continue
+        ok, out = docker_call(list(target["command"])[1:], max(1, int(remaining)))
+        if ok:
+            pruned += 1
+        elif "No such container" in out and "buildx_buildkit" in out:
+            errors.append(
+                f"{name}: brak kontenera buildx (No such container) — sprawdź "
+                f"'docker buildx ls' i usuń wpis: docker buildx rm {name}"
+            )
+        else:
+            errors.append(f"{name}: {(out or 'docker buildx prune failed').strip()[:220]}")
+    message = "; ".join(errors)[:600]
+    if not pruned:
+        return TierResult(tier, attempted=False, skipped_reason=message)
+    note = f"wyczyszczono cache builderów: {pruned}"
+    return TierResult(tier, note=f"{note}; błędy: {message}" if message else note)
 
 
 def run_free_target_ladder(

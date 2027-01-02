@@ -33,7 +33,9 @@ from fixos.cli._cleanup_flatpak import _cleanup_flatpak_detailed
 from fixos.cli._cleanup_free_target import (
     TierResult,
     default_free_target_gb,
+    docker_buildcache_tier,
     docker_prune_dangling,
+    docker_remove_ephemeral_unused_images,
     docker_remove_unused_old_images,
     find_stale_release_caches,
     print_privileged_hints,
@@ -1956,30 +1958,23 @@ def _run_free_target_mode(
             )
         return TierResult(f"projects-unused-{stale_days}d")
 
-    def _docker_tier(action, name: str):
-        def _tier() -> TierResult:
-            if dry_run:
-                return TierResult(
-                    name,
-                    attempted=False,
-                    skipped_reason="dry-run pomija efekty Dockera",
-                )
-            return action()
-
-        return _tier
-
     tiers = [
         _budgeted_tier("tmp-stale-3d", _stale_tmp),
         _budgeted_tier(
             "docker-dangling",
-            _docker_tier(docker_prune_dangling, "docker-dangling"),
+            lambda: docker_prune_dangling(dry_run=dry_run),
+        ),
+        _budgeted_tier(
+            "docker-ephemeral-images",
+            lambda: docker_remove_ephemeral_unused_images(dry_run=dry_run),
+        ),
+        _budgeted_tier(
+            "docker-buildcache",
+            lambda: docker_buildcache_tier(timeout=_remaining_budget(), dry_run=dry_run),
         ),
         _budgeted_tier(
             "docker-unused-images",
-            _docker_tier(
-                lambda: docker_remove_unused_old_images(min_days=min_days),
-                "docker-unused-images",
-            ),
+            lambda: docker_remove_unused_old_images(min_days=min_days, dry_run=dry_run),
         ),
         _budgeted_tier("stale-release-caches", _stale_release_caches),
     ]
@@ -2080,6 +2075,8 @@ def _run_free_target_mode(
                             "attempted": tier.attempted,
                             "skipped_reason": tier.skipped_reason,
                             "bytes_freed": tier.bytes_freed,
+                            "estimated_bytes": tier.estimated_bytes,
+                            "note": tier.note,
                         }
                         for tier in report.tiers
                     ],
