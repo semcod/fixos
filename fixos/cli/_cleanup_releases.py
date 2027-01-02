@@ -72,7 +72,7 @@ def _cleanup_releases(
         for path in unreadable:
             click.echo(f"  Brak prawa odczytu, nie sprawdzono: {path}")
         click.echo(
-            "Nie sprawdzono baz danych i archiwów. Sprawdź listę przed usunięciem."
+            "Nie sprawdzono wszystkich baz danych, archiwów i repozytoriów. Sprawdź listę przed usunięciem."
         )
         if not remove:
             click.echo(
@@ -103,3 +103,39 @@ def _cleanup_releases(
             click.echo(f"  {name}: {reason}")
     if report["failed"]:
         raise SystemExit(1)
+
+
+# Nobody checks the list of an unattended run, so it leaves more recent releases.
+AUTO_MIN_AGE_DAYS = 30
+
+
+def cleanup_superseded_releases(*, dry_run: bool, yes: bool) -> None:
+    """Stage of ``fixos auto``: remove unnamed old releases in every store."""
+    home = Path.home()
+    stores = release_stores.find_stores(home)
+    if not stores:
+        return
+    try:
+        used, _ = release_stores.used_revisions(home)
+    except release_stores.SearchIncomplete as error:
+        click.echo(f"  Stare wydania: pominięto, bo nie sprawdzono wszystkich odwołań ({error})")
+        return
+    found = [
+        (store, name)
+        for store in stores
+        for name in release_stores.plan_store(store, used, min_age_days=AUTO_MIN_AGE_DAYS)["removable"]
+    ]
+    for store in stores:
+        count = sum(owner == store for owner, _ in found)
+        if count:
+            click.echo(f"  {store}: starych wydań bez odwołań {count}")
+    if not found or dry_run or (not yes and not _confirm_remove()):
+        return
+    removed = 0
+    for store, name in found:
+        try:
+            release_stores.remove_release(store, name)
+            removed += 1
+        except (OSError, ValueError) as error:
+            click.echo(f"  {store / name}: pominięto ({error})")
+    click.echo(f"  Usunięto starych wydań: {removed}")
