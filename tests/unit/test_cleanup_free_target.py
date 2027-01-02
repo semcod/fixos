@@ -938,3 +938,203 @@ def test_free_gb_dry_run_bounds_slow_projects_scan(monkeypatch, capsys):
     output = capsys.readouterr().out
     assert elapsed < 2
     assert "skan projektów przekroczył limit" in output
+
+
+# ── Stale-service pins & total wall-clock ladder budget (PLF-44922) ──────
+
+
+def test_stale_service_pins_roundtrip_and_fail_closed(tmp_path):
+    from fixos.core.service_cleanup_usecase import (
+        STALE_SERVICE_PIN_SCHEMA,
+        StaleServicePinError,
+        StaleServicePins,
+    )
+
+    store = StaleServicePins(tmp_path / "stale-service-pins.json")
+    assert store.list() == []
+    record, changed = store.pin("/Subactor-MFA-Broker")
+    assert changed is True
+    assert record["name"] == "subactor-mfa-broker"
+    _, changed_dup = store.pin("subactor-mfa-broker")
+    assert changed_dup is False
+    assert store.names() == ("subactor-mfa-broker",)
+    raw = json.loads((tmp_path / "stale-service-pins.json").read_text(encoding="utf-8"))
+    assert raw["schema"] == STALE_SERVICE_PIN_SCHEMA
+    assert store.unpin("subactor-mfa-broker") is True
+    assert store.unpin("subactor-mfa-broker") is False
+    assert store.list() == []
+
+    (tmp_path / "stale-service-pins.json").write_text("{corrupt", encoding="utf-8")
+    with pytest.raises(StaleServicePinError):
+        store.list()
+
+
+def test_docker_stale_services_excludes_pinned_and_cli_excluded_containers(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    runner = CliRunner()
+
+    pin_res = runner.invoke(
+        cleanup_cmd.cleanup_services,
+        ["--pin-service", "subactor-mfa-broker", "--json"],
+    )
+    assert pin_res.exit_code == 0, pin_res.output
+    assert json.loads(pin_res.stdout)["changed"] is True
+
+    list_res = runner.invoke(
+        cleanup_cmd.cleanup_services,
+        ["--list-service-pins", "--json"],
+    )
+    assert list_res.exit_code == 0, list_res.output
+    assert [row["name"] for row in json.loads(list_res.stdout)["pins"]] == [
+        "subactor-mfa-broker"
+    ]
+
+    class FakeOptimizer:
+        def scan(self, **_kwargs):
+            return {
+                "candidates": [
+                    {"id": "1" * 64, "short_id": "1" * 12, "name": "subactor-mfa-broker"},
+                    {"id": "2" * 64, "short_id": "2" * 12, "name": "redis-infra"},
+                    {"id": "3" * 64, "short_id": "3" * 12, "name": "old-demo-app"},
+                ],
+                "docker_exec_helper_count": 0,
+            }
+
+    monkeypatch.setattr(cleanup_cmd, "DockerStartupOptimizer", FakeOptimizer)
+    scan_res = runner.invoke(
+        cleanup_cmd.cleanup_services,
+        ["--docker-stale-services", "--exclude-service", "redis-infra", "--json"],
+    )
+    assert scan_res.exit_code == 0, scan_res.output
+    payload = json.loads(scan_res.stdout)
+    assert [c["name"] for c in payload["candidates"]] == ["old-demo-app"]
+    assert {
+        (c["name"], c["protection_reason"]) for c in payload["pinned_services"]
+    } == {
+        ("subactor-mfa-broker", "pinned"),
+        ("redis-infra", "excluded"),
+    }
+
+    unpin_res = runner.invoke(
+        cleanup_cmd.cleanup_services,
+        ["--unpin-service", "subactor-mfa-broker", "--json"],
+    )
+    assert unpin_res.exit_code == 0, unpin_res.output
+    assert json.loads(unpin_res.stdout)["pins"] == []
+
+
+def test_free_gb_enforces_total_wall_clock_ladder_budget(monkeypatch):
+    import fixos.cli._cleanup_free_target as target
+    import fixos.cli._cleanup_space as space
+    import fixos.diagnostics.state_retention as state_retention
+
+    called = {"service_scan": 0, "projects_scan": 0}
+
+    def slow_tmp(*_a, **_k):
+        time.sleep(0.08)
+
+    class SlowScanner:
+        def __init__(self, **_kwargs):
+            called["service_scan"] += 1
+
+        def get_cleanup_plan(self, **_kwargs):
+            time.sleep(5)
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
+
+    def slow_projects(*_a, **_k):
+        called["projects_scan"] += 1
+        time.sleep(5)
+
+    monkeypatch.setattr(target, "free_bytes", lambda *_: 0)
+    monkeypatch.setattr(cleanup_cmd, "_cleanup_tmp", slow_tmp)
+    monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", SlowScanner)
+    monkeypatch.setattr(cleanup_cmd, "_cleanup_projects_old", slow_projects)
+    monkeypatch.setattr(cleanup_cmd, "find_stale_release_caches", lambda: ([], []))
+    monkeypatch.setattr(cleanup_cmd, "docker_prune_dangling", lambda: TierResult("docker-dangling"))
+    monkeypatch.setattr(
+        cleanup_cmd,
+        "docker_remove_unused_old_images",
+        lambda **_: TierResult("docker-unused-images"),
+    )
+    monkeypatch.setattr(space, "_scan_tmp", lambda **kwargs: [])
+    monkeypatch.setattr(state_retention, "scan_state_retention", lambda *_a, **_k: [])
+    monkeypatch.setattr(state_retention, "scan_stale_state_stores", lambda *_a, **_k: [])
+    monkeypatch.setattr(cleanup_cmd, "print_privileged_hints", lambda *_: None)
+
+    started = time.monotonic()
+    result = CliRunner().invoke(
+        cleanup_cmd.cleanup_services,
+        ["--free-gb", "10", "--budget-seconds", "0.05", "--json"],
+    )
+    elapsed = time.monotonic() - started
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert report["budget_seconds"] == pytest.approx(0.05)
+    assert elapsed < 1.0
+    assert called == {"service_scan": 0, "projects_scan": 0}
+    skipped = [
+        tier for tier in report["tiers"]
+        if tier["skipped_reason"] and "przekroczono łączny budżet czasu drabiny" in tier["skipped_reason"]
+    ]
+    assert len(skipped) >= 4
+
+
+def test_free_gb_clamps_slow_tier_timeout_to_remaining_ladder_budget(monkeypatch):
+    import threading
+
+    import fixos.cli._cleanup_free_target as target
+    import fixos.cli._cleanup_space as space
+    import fixos.diagnostics.state_retention as state_retention
+
+    release = threading.Event()
+
+    class SlowScanner:
+        def __init__(self, **_kwargs):
+            pass
+
+        def get_cleanup_plan(self, **_kwargs):
+            release.wait(timeout=5)
+            return {"safe_to_cleanup": [], "requires_review": [], "dangerous": []}
+
+        def get_partial_cleanup_plan(self):
+            return None
+
+    monkeypatch.setattr(target, "DEFAULT_SERVICE_SCAN_TIMEOUT_SECONDS", 30.0)
+    monkeypatch.setattr(target, "DEFAULT_REPORT_SCAN_TIMEOUT_SECONDS", 30.0)
+    monkeypatch.setattr(target, "free_bytes", lambda *_: 0)
+    monkeypatch.setattr(cleanup_cmd, "_cleanup_tmp", lambda *_a, **_k: None)
+    monkeypatch.setattr(cleanup_cmd, "_cleanup_state_old", lambda *_a, **_k: None)
+    monkeypatch.setattr(cleanup_cmd, "ServiceDataScanner", SlowScanner)
+    monkeypatch.setattr(cleanup_cmd, "find_stale_release_caches", lambda: ([], []))
+    monkeypatch.setattr(cleanup_cmd, "docker_prune_dangling", lambda: TierResult("docker-dangling"))
+    monkeypatch.setattr(
+        cleanup_cmd,
+        "docker_remove_unused_old_images",
+        lambda **_: TierResult("docker-unused-images"),
+    )
+    monkeypatch.setattr(space, "_scan_tmp", lambda **kwargs: [])
+    monkeypatch.setattr(state_retention, "scan_state_retention", lambda *_a, **_k: [])
+    monkeypatch.setattr(state_retention, "scan_stale_state_stores", lambda *_a, **_k: [])
+    monkeypatch.setattr(
+        cleanup_cmd,
+        "_cleanup_projects_old",
+        lambda *_a, **_k: release.wait(timeout=5),
+    )
+    monkeypatch.setattr(cleanup_cmd, "print_privileged_hints", lambda *_: None)
+
+    try:
+        started = time.monotonic()
+        result = CliRunner().invoke(
+            cleanup_cmd.cleanup_services,
+            ["--free-gb", "10", "--budget-seconds", "0.08", "--json"],
+        )
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+
+    assert result.exit_code == 0, result.output
+    assert elapsed < 2.0
+    report = json.loads(result.stdout)
+    by_name = {tier["name"]: tier for tier in report["tiers"]}
+    assert by_name["safe-service-caches"]["attempted"] is False
+    assert "przekroczy" in (by_name["safe-service-caches"]["skipped_reason"] or "")

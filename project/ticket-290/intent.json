@@ -1,0 +1,85 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-290",
+  "summary": "fixos: add service pinning for --docker-stale-services and total wall-clock budget for --free-gb (PLF-44922)",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-290/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "fixos/cli/cleanup_cmd.py",
+    "fixos/core/service_cleanup_usecase.py",
+    "tests/unit/test_cleanup_free_target.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "2fa940cb1f519289b07feba9ab47d193f483c4a0",
+    "targetBranch": "main",
+    "outcome": "Protect critical infrastructure containers from --docker-stale-services via persistent service pinning and one-off --exclude-service flags, and bound fixos cleanup --free-gb with a total wall-clock ladder budget (DEFAULT_FREE_TARGET_BUDGET_SECONDS = 90.0, overridable via --budget-seconds).",
+    "nonGoals": [
+      "Change Docker image pruning safety rules or orphan-project pin semantics.",
+      "Change default free-space targets from ticket-289.",
+      "Wire ephemeral image or buildx tiers into --free-gb (tracked separately)."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add a fail-closed XDG JSON pin store (StaleServicePins) and candidate filter helper in fixos/core/service_cleanup_usecase.py, extend CleanupCliRequest and route resolution with service pin/exclude/budget options, wire them into _cleanup_docker_stale_services and _run_free_target_mode in fixos/cli/cleanup_cmd.py without increasing cleanup_services cyclomatic complexity, and enforce a monotonic deadline clamping remaining per-tier scan timeouts.",
+      "components": [
+        {
+          "name": "cli-and-usecase",
+          "paths": [
+            "fixos/core/service_cleanup_usecase.py",
+            "fixos/cli/cleanup_cmd.py",
+            "tests/unit/test_cleanup_free_target.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest tests/unit/test_cleanup_free_target.py tests/unit/test_service_cleanup_usecase.py tests/unit/test_auto_target_and_problems.py tests/unit/test_auto_cleanup.py tests/unit/test_docker_startup_optimizer.py tests/unit/test_orphan_pins.py"
+        ],
+        "evidence": "Stale-service pin round-trip, fail-closed corruption handling, --exclude-service filtering, total wall-clock ladder budget enforcement, and per-tier timeout clamping are tested."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Governance and Wellman checks pass with zero errors."
+      }
+    ]
+  }
+}
