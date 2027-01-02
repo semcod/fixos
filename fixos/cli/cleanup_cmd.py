@@ -218,6 +218,11 @@ def _display_docker_inventory(inventory: dict) -> None:
             part = inventory.get(part_key)
             suffix = f" ({part} {part_label})" if part is not None else ""
             click.echo(f"     • {label}: {inventory[total_key]}{suffix}")
+    if "images_gb" in inventory:
+        click.echo(
+            f"     • rozmiar obrazów: {inventory['images_gb']:.2f} GB (usunięcie nieużywanych "
+            f"zwolni co najmniej {inventory.get('unused_images_min_gb', 0):.2f} GB)"
+        )
     if "build_cache_total_gb" in inventory:
         click.echo(
             f"     • cache buildów: {inventory['build_cache_total_gb']:.2f} GB "

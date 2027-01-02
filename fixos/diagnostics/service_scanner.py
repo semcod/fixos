@@ -6,9 +6,11 @@ Refactored: Now uses ServiceDetailsProvider and ServiceCleaner for detailed oper
 """
 
 import glob
+import http.client
 import json
 import os
 import re
+import socket
 import subprocess
 import tempfile
 import threading
@@ -1054,6 +1056,9 @@ class ServiceDataScanner:
             if found is not None:
                 inventory[key] = len(set(found))
 
+        if "images" in inventory:
+            inventory.update(ServiceDataScanner._docker_image_sizes(timeout_s))
+
         builder = lines("builder", "du")
         if builder is not None:
             for line in builder:
@@ -1063,6 +1068,43 @@ class ServiceDataScanner:
                     size_mb = ServiceDataScanner._parse_human_size_to_mb(value.strip())
                     inventory[f"build_cache_{label}_gb"] = round(size_mb / 1024, 3)
         return inventory
+
+    @staticmethod
+    def _docker_image_sizes(timeout_s: float = 10.0) -> dict[str, float]:
+        """Size of all images, and what removing the unused ones frees at least.
+
+        The daemon sizes images in about a second when asked for them alone;
+        only the volumes are slow, and the Docker command cannot leave them out.
+        Its ``Reclaimable`` value is not used, because it also counts layers that
+        used images share. Layers shared only by unused images are left out here,
+        so the second value is a lower bound.
+        """
+        host = os.environ.get("DOCKER_HOST", "")
+        if os.environ.get("DOCKER_CONTEXT") or not (host == "" or host.startswith("unix://")):
+            return {}  # Another daemon than the local socket.
+        connection = http.client.HTTPConnection("localhost", timeout=timeout_s)
+        try:
+            connection.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            connection.sock.settimeout(timeout_s)
+            connection.sock.connect(host.removeprefix("unix://") or "/var/run/docker.sock")
+            connection.request("GET", "/v1.44/system/df?type=image")
+            response = connection.getresponse()
+            if response.status != 200:
+                return {}
+            usage = json.loads(response.read())
+            unused = sum(
+                image["Size"] - image["SharedSize"]
+                for image in usage["Images"] or []
+                if image["Containers"] == 0 and image["SharedSize"] >= 0
+            )
+            return {
+                "images_gb": round(usage["LayersSize"] / 1024**3, 3),
+                "unused_images_min_gb": round(unused / 1024**3, 3),
+            }
+        except (OSError, AttributeError, ValueError, KeyError, TypeError, http.client.HTTPException):
+            return {}
+        finally:
+            connection.close()
 
     def _get_docker_daemon_size_mb(self, *, refresh: bool = False) -> float | None:
         """Total Docker disk usage as reported by the daemon itself."""
