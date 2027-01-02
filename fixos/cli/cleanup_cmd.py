@@ -24,6 +24,7 @@ from fixos.cli._cleanup_adapters import (
 from fixos.cli._cleanup_ai_sessions import _cleanup_ai_sessions
 from fixos.cli._cleanup_artifacts import _cleanup_artifacts
 from fixos.cli._cleanup_docker_volumes import _cleanup_docker_volumes
+from fixos.cli._cleanup_releases import _cleanup_releases
 
 # Re-export public symbols used by fixos.cli (backward-compat)
 from fixos.cli._cleanup_flatpak import _cleanup_flatpak_detailed
@@ -2299,6 +2300,15 @@ def _run_free_target_mode(
     ),
 )
 @click.option(
+    "--releases-old",
+    is_flag=True,
+    default=False,
+    help=(
+        "Pokaż stare wydania programów (.../releases/<rewizja>), których nic nie wskazuje; "
+        "usuwa tylko z --match jednego magazynu i --yes, zostawia 3 najnowsze"
+    ),
+)
+@click.option(
     "--venvs-old",
     is_flag=True,
     help="Stare venv/.venv w nieaktywnych projektach; domyślnie 30 dni",
@@ -2418,6 +2428,7 @@ def cleanup_services(
     ai_sessions,
     uncrash_pending,
     adapters,
+    releases_old,
     venvs_old,
     projects_path,
     days,
@@ -2534,6 +2545,7 @@ def cleanup_services(
         ai_sessions=ai_sessions,
         uncrash_pending=uncrash_pending,
         adapters=adapters,
+        releases_old=releases_old,
         venvs_old=venvs_old,
         projects_path=projects_path,
         days=days,
@@ -2617,6 +2629,14 @@ def _dispatch_space_action(req: CleanupCliRequest, route: CleanupRouteDecision) 
             stale_after_seconds=max(1, int(round(eff * 86400))) if eff is not None else 86400,
         ),
         "adapters": lambda j, _d, _lst, _y: _display_sibling_adapters(j),
+        "releases-old": lambda j, d, lst, y: _cleanup_releases(
+            j,
+            d,
+            lst,
+            y,
+            match=req.match,
+            **({"min_age_days": eff} if eff is not None else {}),
+        ),
     }
     handlers[route.action_name](req.json_output, req.dry_run, req.list_only, req.yes)
 
