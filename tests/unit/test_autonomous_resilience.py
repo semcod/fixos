@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -250,3 +252,107 @@ class TestFixosAutoResilienceAndTelemetry:
         )
         assert res_opt_out.exit_code == 0, res_opt_out.output
         assert json.loads(res_opt_out.stdout)["unresolved_pressure_triage"] is None
+
+    def test_collect_unresolved_pressure_triage_state_retention_is_read_only(
+        self, monkeypatch, tmp_path
+    ):
+        day = tmp_path / ".local/state/collector/2020/01/01"
+        day.mkdir(parents=True)
+        stale = day / "old.jsonl"
+        stale.write_bytes(b"x" * 4096)
+        old = time.time() - 60 * 86400
+        for path in (stale, day, day.parent, day.parent.parent):
+            os.utime(path, (old, old))
+        monkeypatch.setattr(
+            "fixos.diagnostics.process_states.summarize_process_states", lambda: {}
+        )
+        monkeypatch.setattr(
+            "fixos.diagnostics.large_files.analyze_large_files",
+            lambda roots, **kw: {"scan": {}, "process_probe": {}, "groups": []},
+        )
+
+        triage = collect_unresolved_pressure_triage(root=tmp_path)
+
+        assert triage["state_retention"]["status"] == "complete"
+        assert triage["reclaimable_state_partition_bytes"] > 0
+        assert stale.is_file()
+        assert day.is_dir()
+
+    def test_auto_text_distinguishes_partial_from_complete_empty_state_retention(
+        self, monkeypatch, tmp_path
+    ):
+        monkeypatch.setenv("FIXOS_URTLOG_STATE_DIR", str(tmp_path / "urt"))
+        monkeypatch.delenv("URTLOG_STATE_DIR", raising=False)
+        monkeypatch.delenv("FIXOS_URTLOG_API_URL", raising=False)
+        monkeypatch.setattr(
+            "fixos.config.FixOsConfig.load",
+            classmethod(lambda cls, **kwargs: _llm_config(api_key="")),
+        )
+        monkeypatch.setattr(
+            "fixos.diagnostics.quick_snapshot.collect_quick_snapshot",
+            lambda: {"cpu_percent": 1.0, "memory_percent": 10.0},
+        )
+        monkeypatch.setattr(
+            "fixos.cli.quick_cmd.render_quick_snapshot", lambda *a, **k: None
+        )
+        for fn_name in (
+            "_cleanup_tmp",
+            "_cleanup_user_cache",
+            "_cleanup_jetbrains",
+            "_cleanup_build_caches",
+            "_cleanup_snap_old",
+            "_cleanup_journal",
+            "_cleanup_trash",
+            "_cleanup_thumbnails",
+        ):
+            monkeypatch.setattr(f"fixos.cli._cleanup_space.{fn_name}", lambda *a, **k: None)
+        monkeypatch.setattr("fixos.cli._auto_cleanup.cleanup_additional_caches", lambda **k: None)
+        monkeypatch.setattr("fixos.cli._auto_cleanup.cleanup_docker_builder", lambda **k: None)
+        fake_usage = SimpleNamespace(total=100 * 1024**3, used=98 * 1024**3, free=2 * 1024**3)
+        monkeypatch.setattr("shutil.disk_usage", lambda _path: fake_usage)
+        base = {
+            "open_deleted_files": 0,
+            "open_deleted_allocated_bytes": 0,
+            "top_groups": [],
+        }
+        args = [
+            "auto",
+            "--yes",
+            "--free-gb",
+            "10",
+            "--max-fixes",
+            "0",
+            "--no-services",
+            "--triage-on-pressure",
+        ]
+
+        monkeypatch.setattr(
+            "fixos.cli._auto_cleanup.collect_unresolved_pressure_triage",
+            lambda *a, **k: {
+                **base,
+                "state_retention": {
+                    "status": "partial",
+                    "reason": "entry-budget-exhausted",
+                    "reclaimable_bytes": 0,
+                },
+            },
+        )
+        partial = CliRunner().invoke(cli, args)
+        assert partial.exit_code == 0, partial.output
+        assert "obserwacja niepełna" in partial.output
+        assert "brak kandydatów" not in partial.output
+
+        monkeypatch.setattr(
+            "fixos.cli._auto_cleanup.collect_unresolved_pressure_triage",
+            lambda *a, **k: {
+                **base,
+                "state_retention": {
+                    "status": "complete",
+                    "reason": None,
+                    "reclaimable_bytes": 0,
+                },
+            },
+        )
+        complete = CliRunner().invoke(cli, args)
+        assert complete.exit_code == 0, complete.output
+        assert "brak kandydatów (obserwacja pełna)" in complete.output
