@@ -621,3 +621,110 @@ def test_quick_summary_shows_inode_use(capsys):
     }
     render_quick_snapshot(snapshot, compact=True)
     assert "pliki /tmp 82%" in capsys.readouterr().out
+
+
+def test_inode_pressure_recommends_sub_24h_tmp_retention(monkeypatch):
+    monkeypatch.setattr(quick_snapshot.tempfile, "gettempdir", lambda: "/tmp")
+    warning = _inode_alerts(86)[0]
+    assert "--retention 6h" in warning["message"]
+    assert "Sprawdź przyczynę: fixos flow run storage" in warning["message"]
+    critical = _inode_alerts(96)[0]
+    assert critical["severity"] == "critical"
+    assert "--retention 2h" in critical["message"]
+    assert "Sprawdź przyczynę: fixos flow run storage" in critical["message"]
+
+
+def test_safe_tempdir_handles_zero_free_inodes(monkeypatch):
+    import tempfile
+
+    def fail_gettempdir():
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(tempfile, "gettempdir", fail_gettempdir)
+    assert quick_snapshot._safe_tempdir() == "/tmp"
+
+
+def test_swap_absolute_gib_alert_even_below_percentage_threshold(monkeypatch):
+    monkeypatch.setattr(quick_snapshot.tempfile, "gettempdir", lambda: "/tmp")
+    resources = _resources()
+    gib = 1024**3
+    resources["swap"] = {"total_bytes": 55 * gib, "used_bytes": 23 * gib, "percent": 42.0}
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    swap_alerts = [a for a in alerts if a["resource"] == "swap"]
+    assert len(swap_alerts) == 1
+    assert swap_alerts[0]["severity"] == "critical"
+    assert "23.0 GiB" in swap_alerts[0]["message"]
+    assert "55.0 GiB" in swap_alerts[0]["message"]
+
+
+def test_systemd_user_timer_storm_alert_reports_burst(monkeypatch):
+    monkeypatch.setattr(quick_snapshot.tempfile, "gettempdir", lambda: "/tmp")
+    resources = _resources()
+    resources["systemd_user_timers"] = {
+        "available": True,
+        "total": 150,
+        "recent_5m": 94,
+        "due_within_5m": 12,
+    }
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    timer_alerts = [a for a in alerts if a["resource"] == "systemd-timers"]
+    assert len(timer_alerts) == 1
+    assert timer_alerts[0]["severity"] == "critical"
+    assert "150" in timer_alerts[0]["message"]
+    assert "94" in timer_alerts[0]["message"]
+    assert "systemctl --user list-timers --all" in timer_alerts[0]["message"]
+
+    resources["systemd_user_timers"] = {
+        "available": True,
+        "total": 10,
+        "recent_5m": 2,
+        "due_within_5m": 3,
+    }
+    alerts = quick_snapshot._alerts(
+        resources, {"escalating": []}, quick_snapshot._profile_thresholds("developer")
+    )
+    assert not [a for a in alerts if a["resource"] == "systemd-timers"]
+
+
+def test_zombie_alert_scales_with_total_process_count(monkeypatch):
+    monkeypatch.setattr(quick_snapshot.tempfile, "gettempdir", lambda: "/tmp")
+    thresholds = quick_snapshot._profile_thresholds("developer")
+
+    resources = _resources()
+    resources["process_states"] = {"complete": True, "total": 1500, "zombies": 9}
+    alerts = quick_snapshot._alerts(resources, {"escalating": []}, thresholds)
+    assert not [a for a in alerts if a["resource"] == "zombies"]
+
+    resources["process_states"] = {"complete": True, "total": 100, "zombies": 9}
+    alerts = quick_snapshot._alerts(resources, {"escalating": []}, thresholds)
+    zombie_alerts = [a for a in alerts if a["resource"] == "zombies"]
+    assert len(zombie_alerts) == 1
+    assert zombie_alerts[0]["severity"] == "warning"
+    assert "9" in zombie_alerts[0]["message"] and "100" in zombie_alerts[0]["message"]
+
+
+def test_systemd_user_timers_counts_recent_and_due_windows(monkeypatch):
+    now_us = int(quick_snapshot.time.time() * 1_000_000)
+    payload = [
+        {"unit": "a.timer", "last": now_us - 60_000_000, "next": now_us + 120_000_000},
+        {"unit": "b.timer", "last": now_us - 600_000_000, "next": now_us + 600_000_000},
+        {"unit": "c.timer", "last": 0, "next": 0},
+    ]
+    class Done:
+        returncode = 0
+        stdout = quick_snapshot.json.dumps(payload)
+        stderr = ""
+
+    monkeypatch.setattr(quick_snapshot.subprocess, "run", lambda *a, **k: Done())
+    timers = quick_snapshot._systemd_user_timers()
+    assert timers == {
+        "available": True,
+        "total": 3,
+        "recent_5m": 1,
+        "due_within_5m": 1,
+        "error": None,
+    }
